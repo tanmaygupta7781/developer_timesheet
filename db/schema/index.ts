@@ -1,15 +1,15 @@
 /**
- * Drizzle schema barrel export.
+ * Drizzle schema barrel export — Basic Phase 1 (9 tables across 5 files).
  *
- * The PostgreSQL dev should add modular schema files here (per Requirements.md §6 & §7.1):
- *   - db/schema/auth.ts        (users, accounts, sessions, verification_tokens)
- *   - db/schema/workspaces.ts  (workspaces, memberships)
- *   - db/schema/catalog.ts     (projects, tasks)
- *   - db/schema/tracking.ts    (active_timers, time_entries)
- *   - db/schema/timesheets.ts  (timesheets, approval_events)
- *
- * Then re-export them from this file:
- *   export * from "./auth";
- *   ...
+ * Files:
+ *   1. auth.ts        -> users (Email + Password hash)
+ *   2. workspaces.ts  -> workspaces, memberships
+ *   3. catalog.ts     -> projects, tasks
+ *   4. timesheets.ts  -> timesheets, approval_events
+ *   5. tracking.ts    -> active_timers, time_entries
  */
-export {};
+export * from "./auth";
+export * from "./workspaces";
+export * from "./catalog";
+export * from "./timesheets";
+export * from "./tracking";
