@@ -7,8 +7,8 @@ export default async function TimerPage({
   return (
     <div className="p-6 space-y-2">
       <h1 className="text-xl font-semibold">Today / Live Timer</h1>
-      <p className="text-sm text-slate-600">
-        Workspace: <code className="font-mono">{slug}</code> — build the live timer bar and today&apos;s entries list here.
+      <p className="text-sm text-muted-foreground">
+        Workspace: <code className="font-mono">{slug}</code> — build the live timer bar, today&apos;s entries list, and manual entry modal here.
       </p>
     </div>
   );

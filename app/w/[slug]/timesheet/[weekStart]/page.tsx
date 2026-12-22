@@ -7,7 +7,7 @@ export default async function TimesheetWeekPage({
   return (
     <div className="p-6 space-y-2">
       <h1 className="text-xl font-semibold">My Week</h1>
-      <p className="text-sm text-slate-600">
+      <p className="text-sm text-muted-foreground">
         Workspace: <code className="font-mono">{slug}</code> · Week starting{" "}
         <code className="font-mono">{weekStart}</code> — build weekly summary, timed entry list, and Submit/Withdraw here.
       </p>
