@@ -1,18 +1,20 @@
-export default function SignInPage() {
+import { Suspense } from "react";
+import { redirect } from "next/navigation";
+import { SignInForm } from "@/components/auth/sign-in-form";
+import { DEFAULT_WORKSPACE_SLUG } from "@/lib/constants";
+import { auth } from "@/server/auth";
+
+export default async function SignInPage() {
+  const session = await auth();
+  if (session?.user?.id) {
+    redirect(`/w/${DEFAULT_WORKSPACE_SLUG}/timer`);
+  }
+
   return (
-    <main className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-      <div className="w-full max-w-sm bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-        <div className="text-center space-y-1">
-          <h1 className="text-lg font-semibold text-slate-900">Sign in to TimeTrack</h1>
-          <p className="text-xs text-slate-500">GitHub OAuth will be connected after Auth.js setup.</p>
-        </div>
-        <button
-          disabled
-          className="w-full rounded-lg bg-slate-900 text-white py-2.5 text-sm font-medium opacity-60 cursor-not-allowed"
-        >
-          Continue with GitHub (pending setup)
-        </button>
-      </div>
+    <main className="flex min-h-screen items-center justify-center bg-muted/30 p-6">
+      <Suspense fallback={null}>
+        <SignInForm />
+      </Suspense>
     </main>
   );
 }

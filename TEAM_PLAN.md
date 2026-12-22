@@ -1,275 +1,238 @@
-# Developer Timesheet (AndorTech) — 3-Developer Execution Plan
+# Developer Timesheet (AndorTech) — Remaining Work Plan (3 Developers)
 
-> **Purpose:** Practical, conflict-free task split for **3 developers** starting **after** the initial Next.js, shadcn/ui, Sidebar, and 9-table Drizzle PostgreSQL migration setup (already pushed to `develop`).
-
----
-
-## 1. Current Baseline (Already Done ✅)
-
-- **Stack:** Next.js `16.5.3` (App Router) + React `19.3.1` + TypeScript `5` + Tailwind CSS `4.3.3` + `pnpm` + **shadcn/ui** (11 starter components in `components/ui/`) + PostgreSQL `18.7` (Neon) + **Drizzle ORM** + Auth.js v5 (`next-auth@beta`) + Zod + `date-fns` + `papaparse`
-- **Database migrated & live (`db/migrations/0000_marvelous_white_tiger.sql`):**
-  1. `db/schema/auth.ts` → `users` *(includes nullable `password_hash`)*
-  2. `db/schema/workspaces.ts` → `workspaces`, `memberships`
-  3. `db/schema/catalog.ts` → `projects`, `tasks`
-  4. `db/schema/timesheets.ts` → `timesheets`, `approval_events`
-  5. `db/schema/tracking.ts` → `active_timers`, `time_entries`
-- **Routes scaffolded:** `/sign-in`, `/w/andortech/timer`, `/w/andortech/timesheet/[weekStart]`, `/w/andortech/approvals`, `/w/andortech/reports`, `/w/andortech/projects`, `/w/andortech/admin/members`, `/api/health`
-- **Workspace constant:** `DEFAULT_WORKSPACE_SLUG = "andortech"`, `DEFAULT_WORKSPACE_NAME = "AndorTech"` (`lib/constants.ts`)
-- **Responsive sidebar built:** `components/layout/app-sidebar.tsx` *(currently uses a temporary role-preview switcher until Dev 1 wires Auth.js)*
-
-> **No schema changes are needed** to complete all 7 pages below.
-> *(Ignore `connection_check_dummy` in Neon — it was only used to test connectivity.)*
+> **Status:** Login, route protection, real Sidebar session, **9 PostgreSQL tables**, and **seed data** are **DONE ✅**.
+> **Remaining:** **6 inner pages** (split **2 pages per developer**) + **3 API route handlers**. **Zero schema changes needed!**
 
 ---
 
-## 2. Locked Decisions (All 3 Devs Must Follow)
+## 1. Already Completed (Do NOT Rebuild ✅)
 
-1. **Authentication:** Simple **Email + Password** (`next-auth` Credentials provider + JWT `HttpOnly` cookie).
-   - Hash passwords using Node's built-in **`crypto.scrypt`** + random salt (`salt:hash`), verified with **`crypto.timingSafeEqual`**. **Never store plain-text passwords.**
-   - **No extra packages** (`nodemailer`, `bcrypt`, `resend` are NOT needed).
-   - **No public `/register` page** — Admin creates accounts with a temporary password and resets forgotten passwords inside `/w/andortech/admin/members`.
-   - Always check `memberships.status === 'active'` and fetch `roles[]` **from PostgreSQL on every request** (never trust cached roles inside JWT).
-2. **Roles (stacked on `memberships.roles[]`):**
-   - `member` — Track own time, submit/withdraw own week, view projects, view/download **own** reports/CSV.
-   - `manager` — Everything `member` does **+** manage projects/tasks **+** approve/reject/reopen **direct reports'** weeks **+** view/download **own + direct reports'** reports/CSV.
-   - `admin` — Everything above **+** manage members/roles/approvers/password resets/deactivation **+** approve/reopen any week (no self-approval unless sole admin) **+** view/download **all** AndorTech reports/CSV.
-3. **Time storage rules:**
-   - Store `durationSeconds` as an **integer** (`1..86400`), never decimal floats.
-   - Store UTC timestamps (`startAt`, `endAt`) **and** `localDate` (`YYYY-MM-DD`).
-   - Never hard-delete `users`, `projects`, `tasks`, or `time_entries` — use `status = 'deactivated'`, `archivedAt`, and `deletedAt`.
-4. **Reports & CSV access:** **All 3 roles** can view and download CSV reports, **automatically scoped on the server**. Never trust a `userId` query param from the URL.
+- **Project foundation:** Next.js `16.5.3` (App Router) + React `19.3.1` + TypeScript `5` + Tailwind CSS `4.3.3` + `pnpm` + **shadcn/ui** (11 starter components in `components/ui/`) + security headers (`next.config.ts`).
+- **Database & Migration live on Neon (`neondb`):** `db/migrations/0000_marvelous_white_tiger.sql`
+  - `db/schema/auth.ts` → `users` *(with `password_hash`)*
+  - `db/schema/workspaces.ts` → `workspaces`, `memberships`
+  - `db/schema/catalog.ts` → `projects`, `tasks`
+  - `db/schema/timesheets.ts` → `timesheets`, `approval_events`
+  - `db/schema/tracking.ts` → `active_timers`, `time_entries`
+- **Seed Data live (`db/seed.ts` — idempotent):**
+  - Workspace: `AndorTech` (`slug: "andortech"`)
+  - 4 demo users: `admin@andortech.test`, `manager@andortech.test`, `member1@andortech.test`, `member2@andortech.test` *(password from `.env` `SEED_DEFAULT_PASSWORD`)*
+  - 3 projects: `Enabled Services`, `M2H`, `Prime Inventory Trace`
+  - 3 tasks in each project: `Development`, `Meetings`, `Testing`
+  - 3 sample timesheets (`open`, `submitted`, `approved`) + 6 entries + 3 `approval_events`
+- **Auth & Layout (Page 1 of 7 DONE ✅):**
+  - `/sign-in` *(Email + Password login UI)* & `app/api/auth/[...nextauth]/route.ts`
+  - `server/auth/password.ts` *(Node `crypto.scrypt` + `timingSafeEqual`)*
+  - `server/auth/index.ts` *(`auth`, `requireUser()`, `requireMembership(slug)`, `getPendingApprovalsCount(ctx)`)*
+  - `proxy.ts` *(redirects logged-out `/w/*` requests to `/sign-in`)*
+  - `/` *(redirects logged-out → `/sign-in`, logged-in → `/w/andortech/timer`)*
+  - `components/layout/app-sidebar.tsx` + `app/w/[slug]/layout.tsx` *(real user, role badges, Sign Out, live pending badge)*
+  - Role guards on `/w/[slug]/approvals` and `/w/[slug]/admin/members`
 
 ---
 
-## 3. All 7 Pages & 4 API Route Handlers
+## 2. What Is Left — **6 Pages & 3 API Routes**
 
-### Pages (7 Total)
+### Remaining Pages (6 Left)
 | # | Route | Page | Access | Owner |
 | :-: | :--- | :--- | :--- | :--- |
-| 1 | `/sign-in` | Sign In (Email + Password) | Public | **Dev 1** |
-| 2 | `/w/andortech/admin/members` | Members, Roles, Approver, Reset Password, Deactivate | `admin` | **Dev 1** |
-| 3 | `/w/andortech/projects` | Projects & Tasks (inline Client name + Tasks drawer) | All *(view)*; `manager`/`admin` *(edit)* | **Dev 1** |
-| 4 | `/w/andortech/timer` | Today / Live Timer Bar + Today's Entries + Manual Entry Modal | All roles | **Dev 2** |
-| 5 | `/w/andortech/timesheet/[weekStart]` | My Week (Summary Grid + Entries + Submit/Withdraw + History) | All roles | **Dev 2** |
-| 6 | `/w/andortech/approvals` | Approvals Queue (`Pending` / `Approved` / `Rejected` + Review/Reopen Modal) | `manager`, `admin` | **Dev 3** |
-| 7 | `/w/andortech/reports` | Reports (`Summary` / `Detailed`) + Scoped CSV Download | All roles *(scoped)* | **Dev 3** |
+| 1 | `/w/andortech/admin/members` | Members, Roles, Approver, Reset Password, Deactivate | `admin` | **Dev 1** |
+| 2 | `/w/andortech/projects` | Projects & Tasks *(inline Client name + Tasks drawer)* | All *(view)*; `manager`/`admin` *(edit)* | **Dev 1** |
+| 3 | `/w/andortech/timer` | Today / Live Timer Bar + Today's Entries + Manual Entry Modal | All roles | **Dev 2** |
+| 4 | `/w/andortech/timesheet/[weekStart]` | My Week *(Summary Grid + Entries + Submit/Withdraw + History)* | All roles | **Dev 2** |
+| 5 | `/w/andortech/approvals` | Approvals Queue *(`Pending` / `Approved` / `Rejected` + Review/Reopen Modal)* | `manager`, `admin` | **Dev 3** |
+| 6 | `/w/andortech/reports` | Reports *(`Summary` / `Detailed`)* + Scoped CSV Download | All roles *(scoped)* | **Dev 3** |
 
-*(Helper routes already in place: `/` index page, `/w/[slug]` → redirects to `/timer`.)*
-
-### HTTP Route Handlers (`app/api/**`) — 4 Total
+### Remaining HTTP Route Handlers (3 Left)
 | Method & Path | Purpose | Owner |
 | :--- | :--- | :--- |
-| `GET/POST /api/auth/[...nextauth]` | Auth.js v5 login / logout / session handler | **Dev 1** |
 | `GET /api/me/timer` | Returns current user's running timer + `serverNow` | **Dev 2** |
 | `GET /api/reports/export` | Role-scoped streaming CSV export (`papaparse` + formula-injection guard) | **Dev 3** |
-| `GET /api/health` | Liveness + real `SELECT 1` PostgreSQL check | **Dev 3** |
+| `GET /api/health` | Update placeholder to run a real `SELECT 1` DB check | **Dev 3** |
+
+*(All form/button mutations inside pages use Next.js **Server Actions** calling `server/*/service.ts`.)*
 
 ---
 
-## 4. Developer 1 — Auth, Seed Data, Members & Projects/Tasks
+## 3. Shared Security & Data Rules (All 3 Devs)
 
-**Branch:** `feat/dev1-auth-setup`
-**Pages owned:** `/sign-in`, `/w/andortech/admin/members`, `/w/andortech/projects` + Sidebar session wiring
+1. **Always call `const ctx = await requireMembership(slug);`** at the top of every Server Action and Route Handler — never trust roles or `userId` sent from the browser!
+2. **Use `durationSeconds` as an integer** (`1..86400`), never decimal floats.
+3. **Store UTC timestamps (`startAt`, `endAt`) + `localDate` (`YYYY-MM-DD`).**
+4. **Never hard-delete** users, projects, tasks, or entries — use `status = 'deactivated'`, `archivedAt`, and `deletedAt`.
+5. **All 3 roles can view & download CSV reports**, automatically scoped on the server:
+   - `member` → own entries only
+   - `manager` → own + direct reports only
+   - `admin` → all AndorTech entries
+6. **Zero DB migrations needed** — all 9 tables are already live in Neon.
 
-### Database Tasks (Do `db/seed.ts` FIRST to unblock Dev 2 & Dev 3!)
-- Fill in **`db/seed.ts`** *(idempotent — safe to re-run without duplicates)*:
-  - 1 workspace: `{ slug: "andortech", name: "AndorTech", timeZone: "Asia/Kolkata", weekStart: 1 }`
-  - 4 users (with **hashed** temp passwords — print dev credentials only in console comment, never commit real prod passwords):
-    - 1 `admin` (`["member", "manager", "admin"]`)
-    - 1 `manager` (`["member", "manager"]`, approver = admin)
-    - 2 `member` (`["member"]`, approver = manager)
-  - 3 projects (*Payments*, *Mobile App v2*, *Internal*) + 6 tasks (2 per project)
-  - 3 sample `timesheets` (`open`, `submitted`, `approved`) + sample `time_entries` + matching `approval_events`
-- Run `pnpm.cmd run db:seed` against Neon so all 3 devs immediately have real data.
-- Tables written by Dev 1: `users`, `workspaces`, `memberships`, `projects`, `tasks`.
+---
 
-### Backend Tasks
-- **`server/auth/password.ts`** (`import "server-only"`)
-  - `hashPassword(password: string): string` using `crypto.randomBytes(16)` + `crypto.scryptSync`
-  - `verifyPassword(password: string, stored: string): boolean` using `crypto.timingSafeEqual`
-- **`server/auth/index.ts`**
-  - Configure Auth.js v5 (`Credentials` provider, JWT session cookie, `AUTH_SECRET`)
-  - Verify `passwordHash` **and** `memberships.status === 'active'` on login
-  - Export **`requireUser()`** and **`requireMembership(slug)`** (queries `memberships` fresh from DB on every request!)
-- **`app/api/auth/[...nextauth]/route.ts`** — Export `GET` and `POST` handlers from Auth.js
-- **`proxy.ts`** *(Next.js 16 replacement for `middleware.ts`)* — Optimistic redirect to `/sign-in` when no session cookie exists on `/w/*`
-- **`server/workspaces/service.ts`** *(all guarded by `admin` role + Zod)*:
-  - `getMembers(ctx)`
-  - `createMember(ctx, input)` — creates `users` + `memberships` inside `db.transaction`
-  - `updateMember(ctx, membershipId, input)` — update roles (`member` always included!), `approverMembershipId` (cannot be self)
-  - `resetMemberPassword(ctx, userId, newPassword)` — updates `passwordHash`
-  - `toggleMemberStatus(ctx, membershipId)` — deactivate/reactivate (**protect last active `admin`!**)
-- **`server/catalog/service.ts`**:
-  - `getProjectsWithTasks(ctx)` *(shared helper Dev 2 & Dev 3 also call!)*
-  - `createProject`, `updateProject`, `toggleArchiveProject` *(`manager` / `admin` only)*
-  - `createTask`, `updateTask`, `toggleArchiveTask` *(`manager` / `admin` only)*
-- Create thin Server Action wrappers (`app/.../actions.ts` or `server/*/actions.ts`) calling the services.
+## 4. Developer 1 — Admin Members & Projects/Tasks *(2 Pages)*
+
+**Branch:** `feat/dev1-members-projects`
+**Pages:** `/w/andortech/admin/members`, `/w/andortech/projects`
 
 ### Frontend Tasks
-- **`/sign-in` (`app/(auth)/sign-in/page.tsx`)** — Clean Email + Password card using shadcn/ui, error toast/banner on wrong login, loading button, redirect to `/w/andortech/timer`.
-- **`components/layout/app-sidebar.tsx`** — Replace temporary `previewRole` switcher with **real logged-in user name, roles, logout button, and live pending-approvals count**.
-- **`/w/andortech/admin/members`** — Table (Name, Email, Role badges, Approver, Status), **+ Add Member** modal (with temp password input), **Edit Roles / Approver** modal, **Reset Password** modal, **Deactivate / Reactivate** action.
-- **`/w/andortech/projects`** — Projects table (inline Client Name, Billable pill, Task count, Archive toggle), **+ New Project / Edit** modal, **Manage Tasks** slide-over drawer (add/edit/archive tasks). Hide create/edit/archive controls for `member`.
+- **`/w/andortech/admin/members`**:
+  - Table: Name, Email, Role pills (`member` / `manager` / `admin`), Approver name, Status pill (`Active` / `Deactivated`), Actions.
+  - **+ Add Member** modal (Name, Email, Role checkboxes [`member` always checked], Approver dropdown, Temporary Password input).
+  - **Edit Roles / Approver** modal.
+  - **Reset Password** modal (new temp password input).
+  - **Deactivate / Reactivate** toggle button with confirmation & toast.
+- **`/w/andortech/projects`**:
+  - Table: Project Name, Code, Client Name *(inline text)*, Billable Default badge, Task count, Status (`Active` / `Archived`), Actions.
+  - **+ New Project / Edit Project** modal (Name, Code, Color, Client Name, Billable Default toggle).
+  - **Archive / Restore** toggle button.
+  - **Manage Tasks** slide-over drawer (list tasks inside that project + add/edit/archive task).
+  - Hide create/edit/archive controls for `member` (read-only view).
+
+### Backend / API Tasks
+- **`server/workspaces/service.ts`** *(all guarded by `ctx.roles.includes("admin")` + Zod)*:
+  - `getMembers(ctx)` — list members joined with `users` + approver name.
+  - `createMember(ctx, input)` — lowercase email, hash password with `hashPassword()` from `server/auth/password.ts`, insert `users` + `memberships` inside `db.transaction`.
+  - `updateMember(ctx, membershipId, input)` — update `roles[]` (always keep `"member"`) & `approverMembershipId` (cannot be self). **Block removing `admin` from the last active admin.**
+  - `resetMemberPassword(ctx, userId, newPassword)` — hash & update `users.passwordHash`.
+  - `toggleMemberStatus(ctx, membershipId)` — switch `active` ↔ `deactivated` (**block deactivating self or last active admin**).
+- **`server/catalog/service.ts`**:
+  - `getProjectsWithTasks(ctx)` — **shared helper Dev 2 & Dev 3 can also import!**
+  - `createProject`, `updateProject`, `toggleArchiveProject` *(`manager` or `admin` only)*.
+  - `createTask`, `updateTask`, `toggleArchiveTask` *(`manager` or `admin` only)*.
+- Thin Server Action wrappers (`app/w/[slug]/admin/members/actions.ts`, `app/w/[slug]/projects/actions.ts`).
+
+### Database Tasks
+- **Writes:** `users`, `memberships`, `projects`, `tasks`.
+- **Reads:** `workspaces`, `users`, `memberships`, `projects`, `tasks`.
+- **No schema/migration changes.**
 
 ### Done When
-- [ ] `pnpm.cmd run db:seed` runs cleanly twice without creating duplicates.
-- [ ] Seeded Admin, Manager, and Member can log in/out; wrong password and deactivated users are rejected.
-- [ ] Admin cannot deactivate or remove `admin` from the last active admin.
-- [ ] Admin/Manager can create/archive projects & tasks, and they appear immediately in Dev 2's dropdowns.
-- [ ] Unauthenticated visit to `/w/andortech/timer` redirects to `/sign-in`.
+- [ ] Admin can create a new user with temp password, and that user can log in on `/sign-in`.
+- [ ] Admin can reset a password and deactivate a user (deactivated user is immediately blocked from logging in or loading `/w/*`).
+- [ ] Last active admin cannot be demoted or deactivated.
+- [ ] Manager/Admin can create/archive projects & tasks; `member` can only view them.
 
 ---
 
-## 5. Developer 2 — Live Timer & My Week
+## 5. Developer 2 — Live Timer & My Week *(2 Pages + 1 API Route)*
 
 **Branch:** `feat/dev2-timer-week`
-**Pages owned:** `/w/andortech/timer`, `/w/andortech/timesheet/[weekStart]`
-
-### Database Tasks
-- Tables written by Dev 2:
-  - `active_timers` (`userId` PK — max 1 live timer per user)
-  - `time_entries` (all timed logs; soft delete via `deletedAt`)
-  - `timesheets` (lazy create `ON CONFLICT DO NOTHING`, update status on `submit` / `withdraw`)
-  - `approval_events` (append `submit` and `withdraw` rows)
-- Reads: `projects` and `tasks` (via Dev 1's `getProjectsWithTasks`).
-
-### Backend Tasks
-- **`lib/time/index.ts`** — Add helper functions:
-  - `getWeekDates(weekStart)` → returns Mon–Sun `YYYY-MM-DD` strings + display labels
-  - `computeDurationSeconds(startAt, endAt)` → exact UTC elapsed seconds
-  - `hasTimeOverlap(aStart, aEnd, bStart, bEnd)` → `aStart < bEnd && bStart < aEnd`
-- **`lib/schemas/`** — Add Zod schemas for `startTimer`, `manualEntry`, `updateEntry`, `submitTimesheet`.
-- **`server/tracking/service.ts`**:
-  - `getActiveTimer(ctx)`
-  - `startTimer(ctx, input)` — inside `db.transaction`: if timer already running and `onRunning === "switch"`, stop old timer (save to `time_entries` + insert/find timesheet) and start new timer at the exact same timestamp `now()`. Reject archived project/task!
-  - `stopTimer(ctx, expectedVersion)` — inside `db.transaction`: delete active timer, ensure target `timesheets` row exists, insert `time_entries` row (if overlapping, save with `hasOverlap = true`), return entry.
-  - `updateActiveTimer(ctx, input)` — edit project/task/description/billable/`startedAt` (not future, ≤ 24h ago) with optimistic `version` check.
-  - `discardTimer(ctx)` — deletes active timer without creating an entry.
-  - `getTodayEntries(ctx, localDate)` — excludes `deletedAt IS NOT NULL`.
-  - `createManualEntry(ctx, input)` / `updateEntry(ctx, id, input)` / `softDeleteEntry(ctx, id)`:
-    - Verify target week's timesheet status is `open` or `rejected` (block `submitted`/`approved` with `409 TIMESHEET_LOCKED`).
-    - Enforce `endAt > startAt`, `1 <= durationSeconds <= 86400`, daily total ≤ `86400`, and no future `endAt` (> now + 5 min).
-    - **Reject overlapping manual entries** with `409 OVERLAP`.
-- **`server/timesheets/submit.ts`** *(separate file from Dev 3's `approvals.ts` — zero merge conflicts!)*:
-  - `getWeekTimesheet(ctx, weekStart)` — lazy upsert timesheet, return entries + Project/Task × Mon–Sun totals + `approval_events` history.
-  - `submitTimesheet(ctx, timesheetId, expectedVersion)` — inside `db.transaction`: lock row, verify `status ∈ {open, rejected}`, verify no unresolved `hasOverlap` / `needsReview`, verify no running timer started in that week, update status → `submitted`, set `submittedAt`, bump `version`, insert `approval_events` row (`submit`, `totalSeconds`, `billableSeconds`).
-  - `withdrawTimesheet(ctx, timesheetId, expectedVersion)` — only owner when `status === 'submitted'`, sets status → `open`, inserts `approval_events` row (`withdraw`).
-- **`app/api/me/timer/route.ts`** — `GET` running timer + `serverNow` ISO timestamp.
+**Pages:** `/w/andortech/timer`, `/w/andortech/timesheet/[weekStart]`
 
 ### Frontend Tasks
 - **`/w/andortech/timer`**:
-  - Hero **Live Timer Bar**: Project select, Task select (filtered by project), Description input, Billable toggle, live `HH:MM:SS` clock (computed from `startedAt`, never tick-accumulated), **Start / Stop / Discard** buttons.
-  - **Today's Entries** card with total duration, Project/Task/Description, start–end time, Billable badge, Edit & Soft-Delete buttons (with confirmation).
-  - **+ Manual Entry** modal (Date, Start time, End time, Project, Task, Description, Billable) showing clear inline validation / overlap errors.
+  - Hero **Live Timer Bar**: Project dropdown, Task dropdown (filtered by project), Description input, Billable toggle, live `HH:MM:SS` clock (computed from server `startedAt`, never tick-accumulated), **Start / Stop / Discard** buttons.
+  - **Today's Entries** card: total duration, Project/Task/Description, start–end time, Billable pill, Edit & Soft-Delete buttons.
+  - **+ Manual Entry** modal (Date, Start Time, End Time, Project, Task, Description, Billable) showing clear inline validation / overlap errors.
 - **`/w/andortech/timesheet/[weekStart]`**:
-  - Week switcher (`<` | `Dec 21 – Dec 27, 2026` | `>`), Status badge (`Open` / `Submitted` / `Approved` / `Rejected`).
+  - Header with `<` | `Week Range` | `>` switcher, Status badge (`Open` / `Submitted` / `Approved` / `Rejected`).
   - **Rejection banner** (red) showing latest `decisionComment` when `status === 'rejected'`.
   - **Read-only Weekly Summary table** (Project/Task × Mon–Sun + Row/Column/Grand totals).
-  - **Timed Entries list grouped by day** (edit/delete enabled only when `open` or `rejected`; highlight `Overlap` badge if flagged).
-  - **Approval History Timeline** (renders rows from `approval_events`).
+  - **Timed Entries list grouped by day** (edit/delete only when `open` or `rejected`; show `Overlap` warning pill if flagged).
+  - **Approval History timeline** (renders rows from `approval_events`).
   - **Submit Week / Resubmit Week / Withdraw** buttons.
 
+### Backend / API Tasks
+- **`lib/time/index.ts`** — Add:
+  - `getWeekDates(weekStart)` → 7 `YYYY-MM-DD` dates + labels
+  - `computeDurationSeconds(startAt, endAt)` → exact elapsed UTC seconds
+  - `hasTimeOverlap(aStart, aEnd, bStart, bEnd)` → `aStart < bEnd && bStart < aEnd`
+- **`lib/schemas/`** — Zod schemas for `startTimer`, `manualEntry`, `updateEntry`, `submitTimesheet`.
+- **`server/tracking/service.ts`**:
+  - `getActiveTimer(ctx)`
+  - `startTimer(ctx, input)` — inside `db.transaction`: if timer running and `onRunning === "switch"`, stop old timer (save to `time_entries` + ensure timesheet) and start new timer at the same timestamp. Reject archived project/task!
+  - `stopTimer(ctx, expectedVersion)` — inside `db.transaction`: delete active timer, ensure target `timesheets` row exists, insert `time_entries` (if overlapping, save with `hasOverlap = true`).
+  - `updateActiveTimer(ctx, input)` & `discardTimer(ctx)`.
+  - `getTodayEntries(ctx, localDate)` — excludes `deletedAt IS NOT NULL`.
+  - `createManualEntry(ctx, input)` / `updateEntry(ctx, id, input)` / `softDeleteEntry(ctx, id)`:
+    - Verify target week status is `open` or `rejected` (block `submitted`/`approved` with `409 TIMESHEET_LOCKED`).
+    - Enforce `endAt > startAt`, `1 <= durationSeconds <= 86400`, daily total ≤ `86400`, no future `endAt` (> now + 5 min).
+    - **Reject overlapping manual entries** with `409 OVERLAP`.
+- **`server/timesheets/submit.ts`** *(separate file from Dev 3's `approvals.ts` — zero conflicts!)*:
+  - `getWeekTimesheet(ctx, weekStart)` — lazy upsert timesheet, return entries + Mon–Sun totals + `approval_events`.
+  - `submitTimesheet(ctx, timesheetId, expectedVersion)` — verify `open`/`rejected`, no unresolved overlaps, no running timer in that week → update status `submitted`, bump `version`, insert `approval_events` (`submit`, `totalSeconds`, `billableSeconds`).
+  - `withdrawTimesheet(ctx, timesheetId, expectedVersion)` — owner only when `submitted` → set `open`, insert `approval_events` (`withdraw`).
+- **`app/api/me/timer/route.ts`** — `GET` running timer + `serverNow` ISO timestamp.
+- Thin Server Action wrappers (`app/w/[slug]/timer/actions.ts`, `app/w/[slug]/timesheet/[weekStart]/actions.ts`).
+
+### Database Tasks
+- **Writes:** `active_timers`, `time_entries`, `timesheets` (lazy create / submit / withdraw), `approval_events` (`submit`, `withdraw`).
+- **Reads:** `projects`, `tasks` (via Dev 1's `getProjectsWithTasks`), `timesheets`, `time_entries`, `approval_events`.
+- **No schema/migration changes.**
+
 ### Done When
-- [ ] Starting, switching, stopping, and discarding a timer works reliably across page reloads.
-- [ ] Stopping a timer immediately inserts a row into `time_entries` and updates Today's list and My Week totals.
-- [ ] Manual overlapping entry returns a clear error; valid entry saves and persists.
+- [ ] Starting, switching, stopping, and discarding a timer persists cleanly across page reloads.
+- [ ] Stopping a timer adds a row to `time_entries` and updates Today's list + My Week totals.
+- [ ] Manual overlapping entry or >24h/day is rejected server-side with a clear error.
 - [ ] Submitting a week locks editing and writes a `submit` row to `approval_events`.
-- [ ] Rejecting a week (tested with Dev 3) shows the red reason banner and allows editing & resubmitting.
+- [ ] Rejected week displays the manager's comment and lets the employee edit & resubmit.
 
 ---
 
-## 6. Developer 3 — Approvals, Reports, CSV Export & Health Check
+## 6. Developer 3 — Approvals, Reports, CSV Export & Health *(2 Pages + 2 API Routes)*
 
 **Branch:** `feat/dev3-approvals-reports`
-**Pages owned:** `/w/andortech/approvals`, `/w/andortech/reports`
-
-### Database Tasks
-- Reads all 9 tables for approval review details, scoping, and SQL reporting aggregations.
-- Updates `timesheets` (`status`, `decidedAt`, `decidedBy`, `decisionComment`, `selfApproved`, `version`) and inserts `approval_events` (`approve`, `reject`, `reopen`) inside `db.transaction`.
-
-### Backend Tasks
-- **`server/timesheets/approvals.ts`** *(separate file from Dev 2's `submit.ts` — zero merge conflicts!)*:
-  - Guard every function with `canApproveTimesheets(ctx.roles)` (`manager` or `admin`).
-  - `getApprovalsQueue(ctx, statusTab)`:
-    - `manager` → **only** direct reports (`memberships.approverMembershipId === ctx.membershipId`).
-    - `admin` → all workspace members.
-  - `getPendingApprovalsCount(ctx)` *(shared helper for Dev 1's sidebar badge!)*.
-  - `getTimesheetReviewDetail(ctx, timesheetId)` — returns full week grid, timed entries, and `approval_events` timeline (enforce scoping — return `404` if unauthorized!).
-  - `approveTimesheet(ctx, timesheetId, expectedVersion)`:
-    - Inside `db.transaction`: verify `status === 'submitted'` & `version === expectedVersion`.
-    - **No self-approval** (`timesheet.userId !== ctx.userId`), *except* if user is the **sole active admin** (`selfApproved = true`).
-    - Update `status = 'approved'`, `decidedAt`, `decidedBy`, `decisionComment = null`, `version + 1`.
-    - Insert `approval_events` (`approve`, `totalSeconds`, `billableSeconds`).
-  - `rejectTimesheet(ctx, timesheetId, expectedVersion, comment)`:
-    - Require `comment` length **5..2000 chars**.
-    - Same ownership/version checks; update `status = 'rejected'`, save `decisionComment`, insert `approval_events` (`reject`).
-  - `reopenTimesheet(ctx, timesheetId, expectedVersion, reason)`:
-    - Require `reason` length **5..2000 chars**.
-    - Allowed for `admin`, or the `manager` who originally approved it (`decidedBy === ctx.userId`).
-    - Update `status = 'open'`, insert `approval_events` (`reopen`).
-- **`server/reporting/service.ts`**:
-  - **Enforce role scoping inside SQL query** (never trust URL `userId`!):
-    - `member` → `timeEntries.userId === ctx.userId`
-    - `manager` → `timeEntries.userId === ctx.userId` OR user is their direct report
-    - `admin` → all entries in workspace
-  - `getSummaryReport(ctx, filters)` — SQL `SUM(duration_seconds)` grouped by `project` + `member` (and `billable`), max 366-day range.
-  - `getDetailedReport(ctx, filters)` — paginated entry rows (100/page) matching the exact same filters so **Summary total === Detailed sum**.
-- **`app/api/reports/export/route.ts`** — `GET` Route Handler:
-  - Uses `requireMembership(DEFAULT_WORKSPACE_SLUG)` + identical scoped query from `server/reporting/service.ts`.
-  - Formats CSV using **`papaparse`** (`\r\n`, UTF-8 BOM `\uFEFF` for Excel).
-  - **CSV Formula-Injection Protection:** Any text cell starting with `=`, `+`, `-`, `@`, `\t`, or `\r` is prefixed with `'`.
-  - Returns `Content-Type: text/csv; charset=utf-8` and `Content-Disposition: attachment; filename="timesheet-report_andortech_<from>_<to>.csv"`.
-- **`app/api/health/route.ts`** — Replace `"pending-setup"` with a real `SELECT 1` ping using `db.execute(sql\`SELECT 1\`)`.
+**Pages:** `/w/andortech/approvals`, `/w/andortech/reports`
 
 ### Frontend Tasks
 - **`/w/andortech/approvals`**:
-  - Segmented tabs: `Pending (count)` \| `Approved` \| `Rejected`.
+  - Tabs: `Pending (count)` \| `Approved` \| `Rejected`.
   - Queue table: Member, Week, Total Hours, Submitted Date, Status pill, Action (`Review` or `Reopen`).
-  - **Review Modal Dialog**: read-only Project/Task × Mon–Sun summary, daily entry list with descriptions, **Approval History timeline**, **Rejection Reason** textarea (required when rejecting), **Reject** (red outline) & **Approve Timesheet** (green) buttons.
+  - **Review Modal Dialog**: read-only Project/Task × Mon–Sun summary, daily entry list with notes, **Approval History timeline** (`approval_events`), **Rejection Reason** textarea (required when rejecting), **Reject** (red outline) & **Approve Timesheet** (green) buttons.
   - **Reopen Dialog** (on `Approved` tab) requiring a reason.
 - **`/w/andortech/reports`**:
   - Filter bar: `From Date`, `To Date`, `Project`, `Member` *(hidden for `member`; direct reports only for `manager`; all for `admin`)*, `Billable`, `Timesheet Status`, `Apply`.
   - Summary KPI strip: **Total Hours** · **Billable Hours (%)**.
-  - Tabs: **`Summary` \| `Detailed`** tables (matching totals!).
+  - Tabs: **`Summary` \| `Detailed`** tables (totals must match exactly!).
   - **`Download CSV`** button calling `/api/reports/export?...`.
 
+### Backend / API Tasks
+- **`server/timesheets/approvals.ts`** *(separate file from Dev 2's `submit.ts` — zero conflicts!)*:
+  - Guard every function with `canApproveTimesheets(ctx.roles)` (`manager` or `admin`).
+  - `getApprovalsQueue(ctx, statusTab)` — `manager` sees **only** direct reports (`memberships.approverMembershipId === ctx.membershipId`); `admin` sees all.
+  - `getTimesheetReviewDetail(ctx, timesheetId)` — returns week grid, entries, and `approval_events` (return `404` if unauthorized!).
+  - `approveTimesheet(ctx, timesheetId, expectedVersion)` — inside `db.transaction`: check `status === 'submitted'` & `version === expectedVersion`, **block self-approval** unless sole active admin (`selfApproved = true`), update `timesheets`, insert `approval_events` (`approve`).
+  - `rejectTimesheet(ctx, timesheetId, expectedVersion, comment)` — require comment `5..2000` chars, update `status = 'rejected'`, save `decisionComment`, insert `approval_events` (`reject`).
+  - `reopenTimesheet(ctx, timesheetId, expectedVersion, reason)` — require reason `5..2000` chars, allowed for `admin` or the `manager` who originally approved (`decidedBy === ctx.userId`), update `status = 'open'`, insert `approval_events` (`reopen`).
+- **`server/reporting/service.ts`**:
+  - **Enforce role scoping inside SQL** (never trust URL `userId`!):
+    - `member` → own entries only
+    - `manager` → own + direct reports only
+    - `admin` → all workspace entries
+  - `getSummaryReport(ctx, filters)` — SQL `SUM(duration_seconds)` grouped by `project` + `member` + `billable` (max 366-day range).
+  - `getDetailedReport(ctx, filters)` — paginated rows (100/page) using identical filter helper so **Summary total === Detailed sum**.
+- **`app/api/reports/export/route.ts`** — `GET` Route Handler:
+  - Uses `requireMembership(DEFAULT_WORKSPACE_SLUG)` + identical scoped query.
+  - Uses **`papaparse`** (`\r\n`, UTF-8 BOM `\uFEFF` for Excel).
+  - **CSV Formula-Injection Protection:** Prefix any text cell starting with `=`, `+`, `-`, `@`, `\t`, or `\r` with `'`.
+  - Sets `Content-Type: text/csv; charset=utf-8` and `Content-Disposition: attachment; filename="timesheet-report_andortech_<from>_<to>.csv"`.
+- **`app/api/health/route.ts`** — Replace `"pending-setup"` with a real `SELECT 1` DB check using `db.execute(sql\`SELECT 1\`)`.
+- Thin Server Action wrappers (`app/w/[slug]/approvals/actions.ts`).
+
+### Database Tasks
+- **Writes:** Updates `timesheets` (`status`, `decidedAt`, `decidedBy`, `decisionComment`, `selfApproved`, `version`) and inserts `approval_events` (`approve`, `reject`, `reopen`).
+- **Reads:** All 9 tables for review details, scoping, and reporting aggregations.
+- **No schema/migration changes.**
+
 ### Done When
-- [ ] `manager` sees only their direct reports in `/approvals` and cannot approve themselves or another team.
+- [ ] `manager` sees only direct reports in `/approvals` and cannot approve themselves or another team.
 - [ ] Rejecting without a reason is blocked; rejecting with a reason updates `timesheets` + inserts `approval_events`.
-- [ ] Reopening an `approved` week returns it to `open` so the employee can edit again.
-- [ ] All 3 roles can download CSV, each strictly scoped to their own permitted rows.
-- [ ] Note containing `=SUM(A1:A2)` is escaped to `'=SUM(A1:A2)` inside the downloaded CSV.
+- [ ] Reopening an `approved` week moves it back to `open` so the employee can edit again.
+- [ ] All 3 roles can download CSV, strictly scoped to their own permitted rows (URL tampering with `?userId=` leaks nothing).
+- [ ] Note starting with `=SUM(A1:A2)` is escaped to `'=SUM(A1:A2)` in the downloaded CSV.
 - [ ] `/api/health` returns `database: "connected"`.
 
 ---
 
-## 7. Team Execution Order & Git Rules
+## 7. Team Rules & Final Checklist
 
-### Execution Timeline
-1. **Kickoff (First 2 hours):**
-   - **Dev 1** writes & runs **`db/seed.ts`** + `server/auth/password.ts`, pushes to `develop`.
-   - **Dev 2 & Dev 3** pull `develop` and immediately start building against real seeded data.
-2. **Parallel Build (Days 1–3):**
-   - Each dev works strictly in their own files and branch (`feat/dev1-auth-setup`, `feat/dev2-timer-week`, `feat/dev3-approvals-reports`).
-   - Merge PRs into `develop` daily (`pnpm.cmd run typecheck && pnpm.cmd run lint` must pass first!).
-3. **End-to-End Test & Security Check (Day 4):**
-   - Full loop: *Admin creates member/project → Member runs timer + adds manual entry → Submits → Manager rejects with reason → Member fixes & resubmits → Manager approves → Admin reopens → Re-approves → All 3 roles download CSV & verify scoping.*
-   - Security checks:
-     - `member` visiting `/w/andortech/approvals` or `/w/andortech/admin/members` → blocked!
-     - `member` editing `?userId=<other>` on `/api/reports/export` → no data leaked!
-     - `manager` approving another team or own timesheet → blocked!
-     - Editing `submitted` / `approved` timesheet via direct call → blocked!
-     - Entering overlapping manual entry or > 24h/day → blocked!
-
-### File Ownership Rules (Zero Merge Conflicts)
-| Shared Area | Single Owner |
+### File Ownership (Zero Merge Conflicts)
+| Area | Single Owner |
 | :--- | :--- |
-| `db/schema/*`, `db/migrations/*`, `db/seed.ts` | **Dev 1** *(announce in chat before any future migration)* |
-| `server/auth/*`, `server/workspaces/*`, `server/catalog/*`, `components/layout/app-sidebar.tsx` | **Dev 1** |
-| `server/tracking/*`, `server/timesheets/submit.ts`, `lib/time/*` | **Dev 2** |
-| `server/timesheets/approvals.ts`, `server/reporting/*`, `app/api/reports/export/route.ts`, `app/api/health/route.ts` | **Dev 3** |
+| `server/workspaces/*`, `server/catalog/*`, `app/w/[slug]/admin/members/*`, `app/w/[slug]/projects/*` | **Dev 1** |
+| `server/tracking/*`, `server/timesheets/submit.ts`, `lib/time/*`, `app/api/me/timer/*`, `app/w/[slug]/timer/*`, `app/w/[slug]/timesheet/*` | **Dev 2** |
+| `server/timesheets/approvals.ts`, `server/reporting/*`, `app/api/reports/export/*`, `app/api/health/*`, `app/w/[slug]/approvals/*`, `app/w/[slug]/reports/*` | **Dev 3** |
 
-### Standard Pre-PR Commands
+### Pre-PR Commands (Every Dev)
 ```cmd
 pnpm.cmd run typecheck
 pnpm.cmd run lint
@@ -277,3 +240,11 @@ git add .
 git commit -m "feat: <short description>"
 git push -u origin feat/<your-branch>
 ```
+
+### Final End-to-End Test (All 3 Together)
+1. Admin creates a member & project/task → new member logs in on `/sign-in`.
+2. Member runs live timer, adds manual entry, tests overlap error, submits week.
+3. Manager rejects with comment → Member sees red banner, edits, resubmits → Manager approves.
+4. Admin reopens → Member edits → Re-approves.
+5. All 3 roles open `/w/andortech/reports` & download CSV — verify scoping and Excel totals.
+6. Verify unauthorized URL/action checks fail (`member` on `/approvals` & `/admin/members`; `manager` approving another team or self; `?userId=` tampering on CSV export).

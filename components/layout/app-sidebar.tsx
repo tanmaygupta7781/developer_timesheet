@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { signOut } from "next-auth/react";
 import {
   BarChart3,
   CalendarDays,
@@ -17,7 +18,6 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
-import { DEFAULT_WORKSPACE_NAME } from "@/lib/constants";
 import {
   canApproveTimesheets,
   canManageMembers,
@@ -26,38 +26,27 @@ import {
 
 interface AppSidebarProps {
   slug: string;
+  workspaceName: string;
   weekStart: string;
-  /** Display label shown under the logo */
-  workspaceName?: string;
-  /** Pass real count from DB once PostgreSQL is connected */
+  userName: string;
+  userEmail: string;
+  roles: Role[];
   pendingApprovalsCount?: number;
 }
 
-const ROLE_PRESETS: Record<
-  Role,
-  { name: string; initial: string; roles: Role[] }
-> = {
-  member: { name: "Sara Patel", initial: "S", roles: ["member"] },
-  manager: { name: "John Miller", initial: "J", roles: ["member", "manager"] },
-  admin: {
-    name: "Alex Rivera",
-    initial: "A",
-    roles: ["member", "manager", "admin"],
-  },
-};
-
 export function AppSidebar({
   slug,
+  workspaceName,
   weekStart,
-  workspaceName = DEFAULT_WORKSPACE_NAME,
-  pendingApprovalsCount = 2,
+  userName,
+  userEmail,
+  roles,
+  pendingApprovalsCount = 0,
 }: AppSidebarProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
-  // TODO: Replace previewRole with real session user & roles after Auth.js setup.
-  const [previewRole, setPreviewRole] = React.useState<Role>("admin");
-  const currentUser = ROLE_PRESETS[previewRole];
+  const initial = (userName || userEmail || "?").trim().charAt(0).toUpperCase();
 
   const mainNav = [
     {
@@ -72,7 +61,7 @@ export function AppSidebar({
       icon: CalendarDays,
       matchPrefix: `/w/${slug}/timesheet`,
     },
-    ...(canApproveTimesheets(currentUser.roles)
+    ...(canApproveTimesheets(roles)
       ? [
           {
             href: `/w/${slug}/approvals`,
@@ -97,7 +86,7 @@ export function AppSidebar({
     },
   ];
 
-  const adminNav = canManageMembers(currentUser.roles)
+  const adminNav = canManageMembers(roles)
     ? [
         {
           href: `/w/${slug}/admin/members`,
@@ -108,10 +97,14 @@ export function AppSidebar({
       ]
     : [];
 
+  function handleSignOut() {
+    void signOut({ callbackUrl: "/sign-in" });
+  }
+
   function renderNavContent(onNavigate?: () => void) {
     return (
       <div className="flex h-full flex-col">
-        {/* Brand + Workspace Label */}
+        {/* Brand + Workspace */}
         <div className="border-b border-sidebar-border px-4 py-4">
           <Link
             href={`/w/${slug}/timer`}
@@ -130,7 +123,10 @@ export function AppSidebar({
         </div>
 
         {/* Navigation Links */}
-        <nav className="flex-1 space-y-1 overflow-y-auto p-3" aria-label="Workspace navigation">
+        <nav
+          className="flex-1 space-y-1 overflow-y-auto p-3"
+          aria-label="Workspace navigation"
+        >
           {mainNav.map((item) => {
             const Icon = item.icon;
             const isActive = pathname.startsWith(item.matchPrefix);
@@ -192,54 +188,32 @@ export function AppSidebar({
           )}
         </nav>
 
-        {/* Temporary Role Switcher (remove once Auth.js is wired) */}
-        <div className="border-t border-sidebar-border px-3 py-2.5">
-          <div className="mb-1.5 text-[11px] font-medium text-muted-foreground">
-            Role preview (no auth yet)
-          </div>
-          <div className="grid grid-cols-3 gap-1 rounded-lg border border-sidebar-border bg-background p-0.5">
-            {(["member", "manager", "admin"] as const).map((role) => (
-              <button
-                key={role}
-                type="button"
-                onClick={() => setPreviewRole(role)}
-                className={cn(
-                  "rounded-md px-1.5 py-1 text-xs font-medium capitalize transition-colors",
-                  previewRole === role
-                    ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                    : "text-muted-foreground hover:text-sidebar-foreground"
-                )}
-              >
-                {role}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* User Footer */}
+        {/* Signed-in User Footer */}
         <div className="flex items-center gap-2.5 border-t border-sidebar-border p-3">
           <div className="flex size-8 shrink-0 items-center justify-center rounded-full border border-sidebar-border bg-sidebar-accent text-xs font-semibold text-sidebar-accent-foreground">
-            {currentUser.initial}
+            {initial}
           </div>
           <div className="min-w-0 flex-1">
             <div className="truncate text-xs font-semibold text-sidebar-foreground">
-              {currentUser.name}
+              {userName}
             </div>
             <div className="mt-0.5 flex flex-wrap gap-1">
-              {currentUser.roles.map((r) => (
+              {roles.map((r) => (
                 <Badge key={r} variant="outline" className="h-4 px-1.5 text-[10px]">
                   {r}
                 </Badge>
               ))}
             </div>
           </div>
-          <Link
-            href="/sign-in"
+          <button
+            type="button"
+            onClick={handleSignOut}
             title="Sign out"
+            aria-label="Sign out"
             className="rounded-md p-1.5 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
           >
             <LogOut className="size-4" />
-          </Link>
+          </button>
         </div>
       </div>
     );
