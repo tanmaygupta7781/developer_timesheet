@@ -467,12 +467,32 @@ async function main() {
       ],
     });
 
+    // 5. Sample public holidays (idempotent)
+    const SEED_HOLIDAYS = [
+      { holidayDate: "2026-12-25", name: "Christmas Day" },
+      { holidayDate: "2027-01-01", name: "New Year's Day" },
+    ] as const;
+
+    for (const h of SEED_HOLIDAYS) {
+      await db
+        .insert(schema.holidays)
+        .values({
+          workspaceId: workspace.id,
+          holidayDate: h.holidayDate,
+          name: h.name,
+        })
+        .onConflictDoNothing({
+          target: [schema.holidays.workspaceId, schema.holidays.holidayDate],
+        });
+    }
+
     console.log("Seed complete!");
     console.log("  Workspace:", DEFAULT_WORKSPACE_NAME, `(/w/${DEFAULT_WORKSPACE_SLUG})`);
     console.log("  Users:", DEMO_USERS.map((u) => u.email).join(", "));
     console.log("  Password: read from SEED_DEFAULT_PASSWORD in .env");
     console.log("  Projects:", SEED_PROJECTS.map((p) => p.name).join(", "));
     console.log("  Tasks per project:", SEED_TASKS.join(", "));
+    console.log("  Holidays:", SEED_HOLIDAYS.map((h) => `${h.holidayDate} ${h.name}`).join(", "));
   } finally {
     await pool.end();
   }

@@ -18,3 +18,14 @@ export function formatSecondsToHours(totalSeconds: number): string {
 export function getWeekStartDate(date: Date = new Date(), weekStartsOn: 0 | 1 | 2 | 3 | 4 | 5 | 6 = 1): string {
   return format(startOfWeek(date, { weekStartsOn }), "yyyy-MM-dd");
 }
+
+/**
+ * Return true if a YYYY-MM-DD calendar date falls on Saturday (6) or Sunday (0).
+ * Parsed in UTC so local time zones never shift the calendar day.
+ */
+export function isWeekend(localDate: string): boolean {
+  const [y, m, d] = localDate.split("-").map(Number);
+  if (!y || !m || !d) return false;
+  const day = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return day === 0 || day === 6;
+}

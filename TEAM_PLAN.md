@@ -1,6 +1,6 @@
 # Developer Timesheet (AndorTech) — Remaining Work Plan (3 Developers)
 
-> **Status:** Login, route protection, real Sidebar session, **9 PostgreSQL tables**, and **seed data** are **DONE ✅**.
+> **Status:** Login, route protection, real Sidebar session, **11 PostgreSQL tables**, and **seed data** are **DONE ✅**.
 > **Remaining:** **6 inner pages** (split **2 pages per developer**) + **3 API route handlers**. **Zero schema changes needed!**
 
 ---
@@ -14,6 +14,7 @@
   - `db/schema/catalog.ts` → `projects`, `tasks`
   - `db/schema/timesheets.ts` → `timesheets`, `approval_events`
   - `db/schema/tracking.ts` → `active_timers`, `time_entries`
+  - `db/schema/holidays.ts` → `holidays`, `day_entry_overrides` *(weekend Sat/Sun + public holiday locks with per-employee Admin override)*
 - **Seed Data live (`db/seed.ts` — idempotent):**
   - Workspace: `AndorTech` (`slug: "andortech"`)
   - 4 demo users: `admin@andortech.test`, `manager@andortech.test`, `member1@andortech.test`, `member2@andortech.test` *(password from `.env` `SEED_DEFAULT_PASSWORD`)*
@@ -64,7 +65,11 @@
    - `member` → own entries only
    - `manager` → own + direct reports only
    - `admin` → all AndorTech entries
-6. **Zero DB migrations needed** — all 9 tables are already live in Neon.
+6. **Weekends (Sat/Sun) & Public Holidays are locked by default:**
+   - Weekends are detected in code via `isWeekend(localDate)` (`lib/time/index.ts`).
+   - Public holidays live in `holidays`.
+   - Admin can unlock **any** holiday or Sat/Sun for **specific employees only** via `day_entry_overrides` (tab inside `/w/andortech/admin/members`).
+7. **Zero DB migrations needed** — all 11 tables are already live in Neon.
 
 ---
 
@@ -86,6 +91,9 @@
   - **Archive / Restore** toggle button.
   - **Manage Tasks** slide-over drawer (list tasks inside that project + add/edit/archive task).
   - Hide create/edit/archive controls for `member` (read-only view).
+- **2nd Tab inside `/w/andortech/admin/members`: `Holidays & Overrides` *(no extra page!)***:
+  - **Company Holidays** table + `+ Add Holiday` (Date, Name) + `Delete`.
+  - **Employee Day Overrides** table + **`+ Unlock Date`** modal (pick any holiday or Sat/Sun date, check specific employees, optional reason, Save).
 
 ### Backend / API Tasks
 - **`server/workspaces/service.ts`** *(all guarded by `ctx.roles.includes("admin")` + Zod)*:
@@ -98,11 +106,14 @@
   - `getProjectsWithTasks(ctx)` — **shared helper Dev 2 & Dev 3 can also import!**
   - `createProject`, `updateProject`, `toggleArchiveProject` *(`manager` or `admin` only)*.
   - `createTask`, `updateTask`, `toggleArchiveTask` *(`manager` or `admin` only)*.
+- **`server/workspaces/holidays.ts`** *(`admin` only)*:
+  - `getHolidays(ctx)`, `addHoliday(ctx, date, name)`, `deleteHoliday(ctx, id)`
+  - `getDayOverrides(ctx)`, `setDayOverrides(ctx, date, userIds[], reason?)` *(replaces unlocked employees for a holiday or Sat/Sun)*
 - Thin Server Action wrappers (`app/w/[slug]/admin/members/actions.ts`, `app/w/[slug]/projects/actions.ts`).
 
 ### Database Tasks
-- **Writes:** `users`, `memberships`, `projects`, `tasks`.
-- **Reads:** `workspaces`, `users`, `memberships`, `projects`, `tasks`.
+- **Writes:** `users`, `memberships`, `projects`, `tasks`, `holidays`, `day_entry_overrides`.
+- **Reads:** `workspaces`, `users`, `memberships`, `projects`, `tasks`, `holidays`, `day_entry_overrides`.
 - **No schema/migration changes.**
 
 ### Done When
@@ -129,6 +140,7 @@
   - **Read-only Weekly Summary table** (Project/Task × Mon–Sun + Row/Column/Grand totals).
   - **Timed Entries list grouped by day** (edit/delete only when `open` or `rejected`; show `Overlap` warning pill if flagged).
   - **Approval History timeline** (renders rows from `approval_events`).
+  - Show subtle pills on locked days (`Weekend`, `Holiday: Christmas`, or `Unlocked` if overridden for this user).
   - **Submit Week / Resubmit Week / Withdraw** buttons.
 
 ### Backend / API Tasks
@@ -147,6 +159,9 @@
     - Verify target week status is `open` or `rejected` (block `submitted`/`approved` with `409 TIMESHEET_LOCKED`).
     - Enforce `endAt > startAt`, `1 <= durationSeconds <= 86400`, daily total ≤ `86400`, no future `endAt` (> now + 5 min).
     - **Reject overlapping manual entries** with `409 OVERLAP`.
+  - **`assertDateEditable(ctx, localDate)`** (call in `startTimer`, `createManualEntry`, `updateEntry`):
+    - If `isWeekend(localDate)` OR `localDate` exists in `holidays`, require a matching row in `day_entry_overrides` for `(workspaceId, localDate, ctx.userId)`; otherwise throw `"Weekends and holidays are locked. Ask Admin to enable this date if you worked."`
+    - *(For `stopTimer`, do not lose time if a running timer crosses midnight — save and flag `needsReview = true`!)*
 - **`server/timesheets/submit.ts`** *(separate file from Dev 3's `approvals.ts` — zero conflicts!)*:
   - `getWeekTimesheet(ctx, weekStart)` — lazy upsert timesheet, return entries + Mon–Sun totals + `approval_events`.
   - `submitTimesheet(ctx, timesheetId, expectedVersion)` — verify `open`/`rejected`, no unresolved overlaps, no running timer in that week → update status `submitted`, bump `version`, insert `approval_events` (`submit`, `totalSeconds`, `billableSeconds`).
