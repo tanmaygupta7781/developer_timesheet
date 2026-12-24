@@ -14,6 +14,22 @@ export function formatSecondsToHours(totalSeconds: number): string {
   return (safe / 3600).toFixed(2);
 }
 
+/**
+ * Format a YYYY-MM-DD date string or Date object as DD-MM-YYYY for display.
+ * Parses YYYY-MM-DD strings directly so local timezones never shift the day.
+ */
+export function formatDateDDMMYYYY(value: string | Date): string {
+  if (typeof value === "string") {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+    if (match) {
+      return `${match[3]}-${match[2]}-${match[1]}`;
+    }
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? value : format(parsed, "dd-MM-yyyy");
+  }
+  return format(value, "dd-MM-yyyy");
+}
+
 /** Return the Monday (or configured week start) as YYYY-MM-DD. */
 export function getWeekStartDate(date: Date = new Date(), weekStartsOn: 0 | 1 | 2 | 3 | 4 | 5 | 6 = 1): string {
   return format(startOfWeek(date, { weekStartsOn }), "yyyy-MM-dd");

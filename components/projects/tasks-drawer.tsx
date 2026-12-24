@@ -9,6 +9,7 @@ import { apiJson } from "@/lib/api-client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -33,6 +34,7 @@ export function TasksDrawer({
   const [editName, setEditName] = React.useState("");
   const [editRef, setEditRef] = React.useState("");
   const [isSaving, setIsSaving] = React.useState(false);
+  const [confirmTask, setConfirmTask] = React.useState<Task | null>(null);
 
   if (!project) return null;
 
@@ -85,6 +87,7 @@ export function TasksDrawer({
         body: JSON.stringify({ action: "toggleArchive" }),
       });
       toast.success(task.archivedAt ? "Task restored." : "Task archived.");
+      setConfirmTask(null);
       await onChanged();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update task.");
@@ -95,11 +98,7 @@ export function TasksDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div
-        className="fixed inset-0 bg-black/30"
-        onClick={onClose}
-        aria-hidden="true"
-      />
+      <div className="fixed inset-0 bg-black/30" aria-hidden="true" />
       <aside className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-border bg-card shadow-xl">
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <div>
@@ -244,7 +243,7 @@ export function TasksDrawer({
                             title={
                               task.archivedAt ? "Restore task" : "Archive task"
                             }
-                            onClick={() => handleToggleArchive(task)}
+                            onClick={() => setConfirmTask(task)}
                           >
                             {task.archivedAt ? (
                               <ArchiveRestore className="size-3.5" />
@@ -262,6 +261,25 @@ export function TasksDrawer({
           </div>
         </div>
       </aside>
+
+      <ConfirmDialog
+        open={confirmTask !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmTask(null);
+        }}
+        title={confirmTask?.archivedAt ? "Restore task?" : "Archive task?"}
+        description={
+          confirmTask?.archivedAt
+            ? `Restore "${confirmTask.name}" back to active tasks?`
+            : `Archive "${confirmTask?.name ?? ""}"? Existing time entries stay intact.`
+        }
+        confirmLabel={confirmTask?.archivedAt ? "Restore" : "Archive"}
+        confirmVariant={confirmTask?.archivedAt ? "default" : "destructive"}
+        isPending={isSaving}
+        onConfirm={() =>
+          confirmTask ? handleToggleArchive(confirmTask) : undefined
+        }
+      />
     </div>
   );
 }

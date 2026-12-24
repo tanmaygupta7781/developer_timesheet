@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 import { DEFAULT_WORKSPACE_NAME, DEFAULT_WORKSPACE_SLUG } from "@/lib/constants";
 
 const getSafeCallbackUrl = (raw: string | null): string => {
@@ -33,6 +34,7 @@ export function SignInForm() {
   const [password, setPassword] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [isPending, setIsPending] = React.useState(false);
+  const [isAutofillUnlocked, setIsAutofillUnlocked] = React.useState(false);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -61,8 +63,8 @@ export function SignInForm() {
   }
 
   return (
-    <Card className="w-full max-w-sm">
-      <CardHeader className="items-center text-center">
+    <Card className="w-full max-w-md">
+      <CardHeader className="flex flex-col items-center text-center">
         <div className="mb-1 flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
           <Clock className="size-5" />
         </div>
@@ -75,7 +77,7 @@ export function SignInForm() {
       </CardHeader>
 
       <CardContent>
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
           {error && (
             <div
               role="alert"
@@ -90,9 +92,11 @@ export function SignInForm() {
             <Label htmlFor="email">Email</Label>
             <Input
               id="email"
-              name="email"
+              name="signin-email"
               type="email"
-              autoComplete="email"
+              autoComplete="off"
+              readOnly={!isAutofillUnlocked}
+              onFocus={() => setIsAutofillUnlocked(true)}
               placeholder="name@andortech.test"
               required
               value={email}
@@ -103,11 +107,12 @@ export function SignInForm() {
 
           <div className="space-y-1.5">
             <Label htmlFor="password">Password</Label>
-            <Input
+            <PasswordInput
               id="password"
-              name="password"
-              type="password"
-              autoComplete="current-password"
+              name="signin-password"
+              autoComplete="new-password"
+              readOnly={!isAutofillUnlocked}
+              onFocus={() => setIsAutofillUnlocked(true)}
               placeholder="Enter your password"
               required
               value={password}

@@ -46,3 +46,39 @@ export const rejectTimesheetSchema = z.object({
   timesheetId: z.string().uuid(),
   comment: z.string().trim().min(5, "Please explain what needs to be fixed").max(2000),
 });
+
+export const createMemberSchema = z.object({
+  name: z.string().trim().min(2, "Name must be at least 2 characters").max(80),
+  email: z.string().trim().toLowerCase().email("Enter a valid email address"),
+  roles: z.array(roleSchema).min(1),
+  approverMembershipId: z.string().uuid().nullable().optional().or(z.literal("")),
+  password: z
+    .string()
+    .min(8, "Temporary password must be at least 8 characters")
+    .max(128),
+});
+
+export const updateMemberSchema = z.object({
+  membershipId: z.string().uuid(),
+  roles: z.array(roleSchema).min(1),
+  approverMembershipId: z.string().uuid().nullable().optional().or(z.literal("")),
+});
+
+export const resetMemberPasswordSchema = z.object({
+  userId: z.string().uuid(),
+  password: z
+    .string()
+    .min(8, "New password must be at least 8 characters")
+    .max(128),
+});
+
+export const createHolidaySchema = z.object({
+  holidayDate: isoDateSchema,
+  name: z.string().trim().min(2, "Holiday name must be at least 2 characters").max(80),
+});
+
+export const setDayOverridesSchema = z.object({
+  overrideDate: isoDateSchema,
+  userIds: z.array(z.string().uuid()),
+  reason: z.string().trim().max(200).optional().or(z.literal("")),
+});

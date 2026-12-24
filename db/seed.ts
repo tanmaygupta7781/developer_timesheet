@@ -467,8 +467,17 @@ async function main() {
       ],
     });
 
-    // 5. Sample public holidays (idempotent)
+    // 5. General public holidays (idempotent)
     const SEED_HOLIDAYS = [
+      { holidayDate: "2026-01-01", name: "New Year's Day" },
+      { holidayDate: "2026-01-26", name: "Republic Day" },
+      { holidayDate: "2026-03-04", name: "Holi" },
+      { holidayDate: "2026-04-03", name: "Good Friday" },
+      { holidayDate: "2026-05-01", name: "Labour Day" },
+      { holidayDate: "2026-08-15", name: "Independence Day" },
+      { holidayDate: "2026-10-02", name: "Gandhi Jayanti" },
+      { holidayDate: "2026-10-20", name: "Dussehra" },
+      { holidayDate: "2026-11-09", name: "Diwali" },
       { holidayDate: "2026-12-25", name: "Christmas Day" },
       { holidayDate: "2027-01-01", name: "New Year's Day" },
     ] as const;

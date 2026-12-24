@@ -17,6 +17,7 @@ import { TasksDrawer } from "@/components/projects/tasks-drawer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   TableBody,
   TableCell,
@@ -43,6 +44,8 @@ export function ProjectsClient({ slug, canEdit }: ProjectsClientProps) {
     null
   );
   const [drawerProjectId, setDrawerProjectId] = React.useState<string | null>(null);
+  const [confirmProject, setConfirmProject] =
+    React.useState<ProjectWithTasks | null>(null);
 
   const loadProjects = React.useCallback(async () => {
     const data = await apiJson<{ projects: ProjectWithTasks[] }>(
@@ -85,6 +88,7 @@ export function ProjectsClient({ slug, canEdit }: ProjectsClientProps) {
       toast.success(
         project.archivedAt ? `"${project.name}" restored.` : `"${project.name}" archived.`
       );
+      setConfirmProject(null);
       await loadProjects();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update project.");
@@ -245,7 +249,7 @@ export function ProjectsClient({ slug, canEdit }: ProjectsClientProps) {
                                         ? "Restore project"
                                         : "Archive project"
                                     }
-                                    onClick={() => handleToggleArchive(project)}
+                                    onClick={() => setConfirmProject(project)}
                                   >
                                     {isArchived ? (
                                       <ArchiveRestore className="size-3.5" />
@@ -284,6 +288,25 @@ export function ProjectsClient({ slug, canEdit }: ProjectsClientProps) {
         canEdit={canEdit && drawerProject?.archivedAt === null}
         onClose={() => setDrawerProjectId(null)}
         onChanged={loadProjects}
+      />
+
+      <ConfirmDialog
+        open={confirmProject !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmProject(null);
+        }}
+        title={confirmProject?.archivedAt ? "Restore project?" : "Archive project?"}
+        description={
+          confirmProject?.archivedAt
+            ? `Restore "${confirmProject.name}" back to active projects?`
+            : `Archive "${confirmProject?.name ?? ""}"? Existing time entries stay intact, and it will no longer appear in active time entry lists.`
+        }
+        confirmLabel={confirmProject?.archivedAt ? "Restore" : "Archive"}
+        confirmVariant={confirmProject?.archivedAt ? "default" : "destructive"}
+        isPending={isUpdating}
+        onConfirm={() =>
+          confirmProject ? handleToggleArchive(confirmProject) : undefined
+        }
       />
     </div>
   );
