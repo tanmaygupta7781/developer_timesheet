@@ -14,15 +14,32 @@ export const isoDateSchema = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Expected date in YYYY-MM-DD format");
 
 export const createProjectSchema = z.object({
-  name: z.string().trim().min(2).max(80),
+  name: z.string().trim().min(2, "Project name must be at least 2 characters").max(80),
   code: z
     .string()
     .trim()
-    .regex(/^[A-Z0-9_-]{1,12}$/)
+    .toUpperCase()
+    .regex(/^[A-Z0-9_-]{1,12}$/, "Code must be 1–12 uppercase letters, numbers, _ or -")
     .optional()
     .or(z.literal("")),
-  clientName: z.string().trim().max(80).optional(),
+  clientName: z.string().trim().max(80).optional().or(z.literal("")),
   billableDefault: z.boolean().default(false),
+});
+
+export const updateProjectSchema = createProjectSchema.extend({
+  id: z.string().uuid(),
+});
+
+export const createTaskSchema = z.object({
+  projectId: z.string().uuid(),
+  name: z.string().trim().min(2, "Task name must be at least 2 characters").max(80),
+  externalRef: z.string().trim().max(40).optional().or(z.literal("")),
+});
+
+export const updateTaskSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().trim().min(2, "Task name must be at least 2 characters").max(80),
+  externalRef: z.string().trim().max(40).optional().or(z.literal("")),
 });
 
 export const rejectTimesheetSchema = z.object({

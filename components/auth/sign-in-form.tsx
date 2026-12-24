@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DEFAULT_WORKSPACE_NAME, DEFAULT_WORKSPACE_SLUG } from "@/lib/constants";
 
-function getSafeCallbackUrl(raw: string | null): string {
+const getSafeCallbackUrl = (raw: string | null): string => {
   const fallback = `/w/${DEFAULT_WORKSPACE_SLUG}/timer`;
   if (!raw) return fallback;
   // Allow only same-origin relative paths (prevents open redirect attacks).
@@ -34,7 +34,7 @@ export function SignInForm() {
   const [error, setError] = React.useState<string | null>(null);
   const [isPending, setIsPending] = React.useState(false);
 
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
     setIsPending(true);

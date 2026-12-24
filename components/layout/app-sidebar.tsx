@@ -97,11 +97,11 @@ export function AppSidebar({
       ]
     : [];
 
-  function handleSignOut() {
+  const handleSignOut = () => {
     void signOut({ callbackUrl: "/sign-in" });
-  }
+  };
 
-  function renderNavContent(onNavigate?: () => void) {
+  const renderNavContent = (onNavigate?: () => void) => {
     return (
       <div className="flex h-full flex-col">
         {/* Brand + Workspace */}
