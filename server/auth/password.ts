@@ -1,20 +1,26 @@
-import { randomBytes, scryptSync, timingSafeEqual } from "crypto";
+import { randomBytes, scrypt, timingSafeEqual } from "crypto";
+import { promisify } from "util";
+
+const scryptAsync = promisify(scrypt);
 
 /**
- * Scramble a plain-text password using Node's built-in scrypt + random salt.
+ * Scramble a plain-text password using Node's async scrypt + random salt.
  * Stored format: `<hex-salt>:<hex-derived-key>`.
  */
-export function hashPassword(password: string): string {
+export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16).toString("hex");
-  const derived = scryptSync(password, salt, 64).toString("hex");
-  return `${salt}:${derived}`;
+  const derived = (await scryptAsync(password, salt, 64)) as Buffer;
+  return `${salt}:${derived.toString("hex")}`;
 }
 
 /**
  * Safely verify a plain-text password against a stored `<salt>:<hash>` string.
  * Uses constant-time comparison to resist timing attacks.
  */
-export function verifyPassword(password: string, stored: string | null): boolean {
+export async function verifyPassword(
+  password: string,
+  stored: string | null
+): Promise<boolean> {
   if (!stored) return false;
   const parts = stored.split(":");
   if (parts.length !== 2) return false;
@@ -23,7 +29,7 @@ export function verifyPassword(password: string, stored: string | null): boolean
   if (!salt || !savedHex) return false;
 
   try {
-    const derived = scryptSync(password, salt, 64);
+    const derived = (await scryptAsync(password, salt, 64)) as Buffer;
     const expected = Buffer.from(savedHex, "hex");
     if (derived.length !== expected.length) return false;
     return timingSafeEqual(derived, expected);

@@ -1,11 +1,18 @@
 import "server-only";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { dayEntryOverrides, holidays, users, type Holiday } from "@/db/schema";
+import {
+  dayEntryOverrides,
+  holidays,
+  memberships,
+  users,
+  type Holiday,
+} from "@/db/schema";
 import { canManageMembers } from "@/lib/permissions";
 import { createHolidaySchema, setDayOverridesSchema } from "@/lib/schemas";
 import { isWeekend } from "@/lib/time";
 import type { WorkspaceContext } from "@/server/auth";
+import { isUniqueViolation } from "@/server/shared/db-errors";
 import { AppError } from "@/server/shared/errors";
 
 export interface DayOverrideRow {
@@ -26,16 +33,6 @@ const assertAdmin = (ctx: WorkspaceContext) => {
       "Only admins can manage holidays and overrides."
     );
   }
-};
-
-const isUniqueViolation = (err: unknown): boolean => {
-  let current: unknown = err;
-  for (let i = 0; i < 4 && typeof current === "object" && current !== null; i++) {
-    const obj = current as { code?: unknown; cause?: unknown };
-    if (obj.code === "23505") return true;
-    current = obj.cause;
-  }
-  return false;
 };
 
 export async function getHolidays(ctx: WorkspaceContext): Promise<Holiday[]> {
@@ -118,10 +115,14 @@ export async function getDayOverrides(
 
   if (rows.length === 0) return [];
 
-  const allUsers = await db
+  const relevantUserIds = Array.from(
+    new Set(rows.flatMap((r) => [r.userId, r.allowedBy]))
+  );
+  const matchedUsers = await db
     .select({ id: users.id, name: users.name, email: users.email })
-    .from(users);
-  const userMap = new Map(allUsers.map((u) => [u.id, u]));
+    .from(users)
+    .where(inArray(users.id, relevantUserIds));
+  const userMap = new Map(matchedUsers.map((u) => [u.id, u]));
 
   return rows.map((r) => {
     const target = userMap.get(r.userId);
@@ -181,6 +182,25 @@ export async function setDayOverrides(
       "VALIDATION_FAILED",
       422,
       "Select at least one employee to unlock this date."
+    );
+  }
+
+  const activeMembers = await db
+    .select({ userId: memberships.userId })
+    .from(memberships)
+    .where(
+      and(
+        eq(memberships.workspaceId, ctx.workspaceId),
+        eq(memberships.status, "active"),
+        inArray(memberships.userId, uniqueUserIds)
+      )
+    );
+
+  if (activeMembers.length !== uniqueUserIds.length) {
+    throw new AppError(
+      "VALIDATION_FAILED",
+      422,
+      "One or more selected employees are not active members of this workspace."
     );
   }
 

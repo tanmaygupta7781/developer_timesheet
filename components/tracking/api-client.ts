@@ -1,6 +1,7 @@
 "use client";
 
 import { TZDate } from "@date-fns/tz";
+export { apiJson as apiFetch } from "@/lib/api-client";
 
 export interface TrackingProject {
   id: string;
@@ -44,39 +45,6 @@ export interface ActiveTimer {
   startedAt: string;
   timeZone: string;
   version: number;
-}
-
-interface ApiErrorPayload {
-  error?: { message?: string };
-}
-
-export async function apiFetch<T>(
-  input: string,
-  init: RequestInit = {}
-): Promise<T> {
-  const response = await fetch(input, {
-    ...init,
-    credentials: "same-origin",
-    headers: {
-      ...(init.body ? { "Content-Type": "application/json" } : {}),
-      ...init.headers,
-    },
-  });
-
-  const payload: unknown = await response.json();
-  if (!response.ok) {
-    const message =
-      payload &&
-      typeof payload === "object" &&
-      "error" in payload &&
-      (payload as ApiErrorPayload).error?.message;
-    throw new Error(
-      typeof message === "string" && message
-        ? message
-        : `Request failed (${response.status}).`
-    );
-  }
-  return payload as T;
 }
 
 export function todayInTimeZone(timeZone: string): string {

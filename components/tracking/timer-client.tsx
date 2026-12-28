@@ -27,6 +27,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -44,7 +45,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { getWeekStartForDate } from "@/lib/time";
+import { formatDateDDMMYYYY, getWeekStartForDate } from "@/lib/time";
 import {
   ActiveTimer,
   apiFetch,
@@ -80,10 +81,7 @@ interface EntryListResponse {
 }
 
 function formatLocalDate(date: string) {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "full",
-    timeZone: "UTC",
-  }).format(new Date(`${date}T00:00:00.000Z`));
+  return formatDateDDMMYYYY(date);
 }
 
 export function TimerClient({ slug }: { slug: string }) {
@@ -93,6 +91,10 @@ export function TimerClient({ slug }: { slug: string }) {
   const [totalSeconds, setTotalSeconds] = useState(0);
   const [timeZone, setTimeZone] = useState("UTC");
   const [today, setToday] = useState("");
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const [confirmDeleteEntry, setConfirmDeleteEntry] = useState<TimeEntry | null>(
+    null
+  );
   const [serverOffset, setServerOffset] = useState(0);
   const [now, setNow] = useState(0);
   const [projectId, setProjectId] = useState("");
@@ -287,7 +289,12 @@ export function TimerClient({ slug }: { slug: string }) {
   }
 
   function discardRunningTimer() {
-    if (!timer || !window.confirm("Discard this timer without saving an entry?")) return;
+    if (!timer) return;
+    setConfirmDiscardOpen(true);
+  }
+
+  function confirmDiscardTimer() {
+    if (!timer) return;
     void runAction(
       () =>
         apiFetch(`/api/me/timer?slug=${encodeURIComponent(slug)}`, {
@@ -295,7 +302,9 @@ export function TimerClient({ slug }: { slug: string }) {
           body: JSON.stringify({ expectedVersion: timer.version }),
         }),
       "Timer discarded."
-    );
+    ).then((succeeded) => {
+      if (succeeded) setConfirmDiscardOpen(false);
+    });
   }
 
   function createEntry(event: FormEvent<HTMLFormElement>) {
@@ -356,13 +365,22 @@ export function TimerClient({ slug }: { slug: string }) {
   }
 
   function deleteEntry(entry: TimeEntry) {
-    if (!window.confirm("Delete this entry? It can no longer be included in the week.")) return;
-    void runAction(() =>
-      apiFetch(`/api/w/${encodeURIComponent(slug)}/time-entries/${entry.id}`, {
-        method: "DELETE",
-        body: JSON.stringify({ expectedVersion: entry.version }),
-      })
-    );
+    setConfirmDeleteEntry(entry);
+  }
+
+  function confirmDeleteSelectedEntry() {
+    if (!confirmDeleteEntry) return;
+    const target = confirmDeleteEntry;
+    void runAction(
+      () =>
+        apiFetch(`/api/w/${encodeURIComponent(slug)}/time-entries/${target.id}`, {
+          method: "DELETE",
+          body: JSON.stringify({ expectedVersion: target.version }),
+        }),
+      "Entry deleted."
+    ).then((succeeded) => {
+      if (succeeded) setConfirmDeleteEntry(null);
+    });
   }
 
   function acknowledgeOverlap(entry: TimeEntry) {
@@ -823,6 +841,30 @@ export function TimerClient({ slug }: { slug: string }) {
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={confirmDiscardOpen}
+        onOpenChange={setConfirmDiscardOpen}
+        title="Discard running timer?"
+        description="Discard this running timer without saving a time entry?"
+        confirmLabel="Discard"
+        confirmVariant="destructive"
+        isPending={busy}
+        onConfirm={confirmDiscardTimer}
+      />
+
+      <ConfirmDialog
+        open={confirmDeleteEntry !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeleteEntry(null);
+        }}
+        title="Delete time entry?"
+        description="Delete this entry? It can no longer be included in the week."
+        confirmLabel="Delete"
+        confirmVariant="destructive"
+        isPending={busy}
+        onConfirm={confirmDeleteSelectedEntry}
+      />
     </main>
   );
 }

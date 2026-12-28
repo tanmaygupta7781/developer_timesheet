@@ -1,5 +1,35 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { AppError } from "@/server/shared/errors";
+
+const uuidSchema = z.string().uuid();
+
+export function parseUuidParam(value: string, label = "ID"): string {
+  const parsed = uuidSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_FAILED", 400, `Invalid ${label}.`);
+  }
+  return parsed.data;
+}
+
+export async function parseJsonBody<T = Record<string, unknown>>(
+  req: Request
+): Promise<T> {
+  try {
+    const data = (await req.json()) as unknown;
+    if (typeof data !== "object" || data === null || Array.isArray(data)) {
+      throw new AppError(
+        "VALIDATION_FAILED",
+        400,
+        "Request body must be a JSON object."
+      );
+    }
+    return data as T;
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    throw new AppError("VALIDATION_FAILED", 400, "Invalid JSON request body.");
+  }
+}
 
 export function handleApiError(err: unknown) {
   if (err instanceof AppError) {
@@ -29,29 +59,10 @@ export async function apiResponse<T>(
   try {
     return NextResponse.json(await operation(), { status: successStatus });
   } catch (error) {
-    if (error instanceof AppError) {
-      return NextResponse.json(
-        {
-          error: {
-            code: error.code,
-            message: error.message,
-            details: error.details,
-          },
-        },
-        { status: error.httpStatus }
-      );
-    }
-    throw error;
+    return handleApiError(error);
   }
 }
 
 export async function readJsonBody(request: Request): Promise<unknown> {
-  try {
-    return await request.json();
-  } catch (error) {
-    if (error instanceof SyntaxError) {
-      throw new AppError("VALIDATION_FAILED", 422, "Request body must contain valid JSON.");
-    }
-    throw error;
-  }
+  return parseJsonBody<unknown>(request);
 }

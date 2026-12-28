@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, isNull, ne } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { memberships, users } from "@/db/schema";
 import { canManageMembers, type Role } from "@/lib/permissions";
@@ -8,20 +8,12 @@ import {
   resetMemberPasswordSchema,
   updateMemberSchema,
 } from "@/lib/schemas";
+import type { MemberRow } from "@/lib/types/members";
 import type { WorkspaceContext } from "@/server/auth";
 import { hashPassword } from "@/server/auth/password";
 import { AppError } from "@/server/shared/errors";
 
-export interface MemberRow {
-  membershipId: string;
-  userId: string;
-  name: string;
-  email: string;
-  roles: Role[];
-  status: "active" | "deactivated";
-  approverMembershipId: string | null;
-  approverName: string | null;
-}
+export type { MemberRow };
 
 const assertAdmin = (ctx: WorkspaceContext) => {
   if (!canManageMembers(ctx.roles)) {
@@ -34,37 +26,44 @@ const normalizeRoles = (roles: Role[]): Role[] => {
   return (["member", "manager", "admin"] as const).filter((r) => set.has(r));
 };
 
-const countOtherActiveAdmins = async (
+const assertAnotherActiveAdminExists = async (
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
   workspaceId: string,
-  excludeMembershipId: string
-): Promise<number> => {
-  const rows = await db
-    .select({ id: memberships.id, roles: memberships.roles })
+  excludeMembershipId: string,
+  message: string
+) => {
+  const activeAdmins = await tx
+    .select({ id: memberships.id })
     .from(memberships)
     .where(
       and(
         eq(memberships.workspaceId, workspaceId),
         eq(memberships.status, "active"),
-        ne(memberships.id, excludeMembershipId)
+        sql`'admin' = ANY(${memberships.roles})`
       )
-    );
+    )
+    .for("update");
 
-  return rows.filter((r) => r.roles.includes("admin")).length;
+  if (!activeAdmins.some((a) => a.id !== excludeMembershipId)) {
+    throw new AppError("LAST_ADMIN", 422, message);
+  }
 };
 
 const assertValidApprover = async (
   workspaceId: string,
   approverMembershipId: string | null
-) => {
-  if (!approverMembershipId) return;
+): Promise<string | null> => {
+  if (!approverMembershipId) return null;
 
   const [approver] = await db
     .select({
       id: memberships.id,
       roles: memberships.roles,
       status: memberships.status,
+      name: users.name,
     })
     .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
     .where(
       and(
         eq(memberships.id, approverMembershipId),
@@ -84,6 +83,8 @@ const assertValidApprover = async (
       "Approver must be an active manager or admin."
     );
   }
+
+  return approver.name;
 };
 
 /**
@@ -91,6 +92,7 @@ const assertValidApprover = async (
  * Shared helper reusable by Admin Members and Reports filters.
  */
 export async function getMembers(ctx: WorkspaceContext): Promise<MemberRow[]> {
+  assertAdmin(ctx);
   const rows = await db
     .select({
       membershipId: memberships.id,
@@ -100,6 +102,7 @@ export async function getMembers(ctx: WorkspaceContext): Promise<MemberRow[]> {
       roles: memberships.roles,
       status: memberships.status,
       approverMembershipId: memberships.approverMembershipId,
+      version: memberships.version,
     })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
@@ -121,6 +124,7 @@ export async function getMembers(ctx: WorkspaceContext): Promise<MemberRow[]> {
     approverName: r.approverMembershipId
       ? (nameByMembership.get(r.approverMembershipId) ?? null)
       : null,
+    version: r.version,
   }));
 }
 
@@ -156,9 +160,12 @@ export async function createMember(
     );
   }
 
-  await assertValidApprover(ctx.workspaceId, cleanApproverId);
+  const approverName = await assertValidApprover(
+    ctx.workspaceId,
+    cleanApproverId
+  );
 
-  const passwordHash = hashPassword(password);
+  const passwordHash = await hashPassword(password);
 
   const created = await db.transaction(async (tx) => {
     const [user] = await tx
@@ -193,7 +200,8 @@ export async function createMember(
     roles: created.membership.roles as Role[],
     status: created.membership.status,
     approverMembershipId: created.membership.approverMembershipId,
-    approverName: null,
+    approverName,
+    version: created.membership.version,
   };
 }
 
@@ -211,7 +219,8 @@ export async function updateMember(
     );
   }
 
-  const { membershipId, roles, approverMembershipId } = parsed.data;
+  const { membershipId, roles, approverMembershipId, expectedVersion } =
+    parsed.data;
   const cleanRoles = normalizeRoles(roles);
   const cleanApproverId = approverMembershipId || null;
 
@@ -223,56 +232,68 @@ export async function updateMember(
     );
   }
 
-  const [existing] = await db
-    .select()
-    .from(memberships)
-    .where(
-      and(
-        eq(memberships.id, membershipId),
-        eq(memberships.workspaceId, ctx.workspaceId)
-      )
-    )
-    .limit(1);
-
-  if (!existing) {
-    throw new AppError("NOT_FOUND", 404, "Member not found.");
-  }
-
-  if (existing.status !== "active") {
-    throw new AppError(
-      "VALIDATION_FAILED",
-      422,
-      "Reactivate this member before editing."
-    );
-  }
-
   await assertValidApprover(ctx.workspaceId, cleanApproverId);
 
-  // Last-admin protection
-  if (existing.roles.includes("admin") && !cleanRoles.includes("admin")) {
-    const otherAdmins = await countOtherActiveAdmins(ctx.workspaceId, membershipId);
-    if (otherAdmins === 0) {
+  await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(memberships)
+      .where(
+        and(
+          eq(memberships.id, membershipId),
+          eq(memberships.workspaceId, ctx.workspaceId)
+        )
+      )
+      .for("update")
+      .limit(1);
+
+    if (!existing) {
+      throw new AppError("NOT_FOUND", 404, "Member not found.");
+    }
+
+    if (existing.status !== "active") {
       throw new AppError(
-        "LAST_ADMIN",
+        "VALIDATION_FAILED",
         422,
+        "Reactivate this member before editing."
+      );
+    }
+
+    if (
+      expectedVersion !== undefined &&
+      existing.version !== expectedVersion
+    ) {
+      throw new AppError(
+        "VERSION_CONFLICT",
+        409,
+        "This member was updated by someone else. Please refresh and try again."
+      );
+    }
+
+    if (existing.roles.includes("admin") && !cleanRoles.includes("admin")) {
+      await assertAnotherActiveAdminExists(
+        tx,
+        ctx.workspaceId,
+        membershipId,
         "Cannot remove admin role from the last active admin."
       );
     }
-  }
 
-  await db
-    .update(memberships)
-    .set({
-      roles: cleanRoles,
-      approverMembershipId: cleanApproverId,
-      updatedAt: new Date(),
-    })
-    .where(
-      and(
-        eq(memberships.id, membershipId),
-        eq(memberships.workspaceId, ctx.workspaceId)
-      )
-    );
+    await tx
+      .update(memberships)
+      .set({
+        roles: cleanRoles,
+        approverMembershipId: cleanApproverId,
+        version: sql`${memberships.version} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(memberships.id, membershipId),
+          eq(memberships.workspaceId, ctx.workspaceId)
+        )
+      );
+  });
 }
 
 export async function resetMemberPassword(
@@ -289,14 +310,18 @@ export async function resetMemberPassword(
     );
   }
 
-  const { userId, password } = parsed.data;
+  const { membershipId, password } = parsed.data;
 
   const [membership] = await db
-    .select({ id: memberships.id, status: memberships.status })
+    .select({
+      id: memberships.id,
+      userId: memberships.userId,
+      status: memberships.status,
+    })
     .from(memberships)
     .where(
       and(
-        eq(memberships.userId, userId),
+        eq(memberships.id, membershipId),
         eq(memberships.workspaceId, ctx.workspaceId)
       )
     )
@@ -314,75 +339,88 @@ export async function resetMemberPassword(
     );
   }
 
+  const passwordHash = await hashPassword(password);
+
   await db
     .update(users)
     .set({
-      passwordHash: hashPassword(password),
+      passwordHash,
       updatedAt: new Date(),
     })
-    .where(eq(users.id, userId));
+    .where(eq(users.id, membership.userId));
 }
 
 export async function toggleMemberStatus(
   ctx: WorkspaceContext,
-  membershipId: string
+  membershipId: string,
+  expectedVersion?: number
 ): Promise<"active" | "deactivated"> {
   assertAdmin(ctx);
 
-  const [existing] = await db
-    .select()
-    .from(memberships)
-    .where(
-      and(
-        eq(memberships.id, membershipId),
-        eq(memberships.workspaceId, ctx.workspaceId)
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(memberships)
+      .where(
+        and(
+          eq(memberships.id, membershipId),
+          eq(memberships.workspaceId, ctx.workspaceId)
+        )
       )
-    )
-    .limit(1);
+      .for("update")
+      .limit(1);
 
-  if (!existing) {
-    throw new AppError("NOT_FOUND", 404, "Member not found.");
-  }
+    if (!existing) {
+      throw new AppError("NOT_FOUND", 404, "Member not found.");
+    }
 
-  const nextStatus = existing.status === "active" ? "deactivated" : "active";
-
-  if (nextStatus === "deactivated") {
-    if (existing.userId === ctx.userId) {
+    if (
+      expectedVersion !== undefined &&
+      existing.version !== expectedVersion
+    ) {
       throw new AppError(
-        "VALIDATION_FAILED",
-        422,
-        "You cannot deactivate your own account."
+        "VERSION_CONFLICT",
+        409,
+        "This member was updated by someone else. Please refresh and try again."
       );
     }
 
-    if (existing.roles.includes("admin")) {
-      const otherAdmins = await countOtherActiveAdmins(
-        ctx.workspaceId,
-        membershipId
-      );
-      if (otherAdmins === 0) {
+    const nextStatus = existing.status === "active" ? "deactivated" : "active";
+
+    if (nextStatus === "deactivated") {
+      if (existing.userId === ctx.userId) {
         throw new AppError(
-          "LAST_ADMIN",
+          "VALIDATION_FAILED",
           422,
+          "You cannot deactivate your own account."
+        );
+      }
+
+      if (existing.roles.includes("admin")) {
+        await assertAnotherActiveAdminExists(
+          tx,
+          ctx.workspaceId,
+          membershipId,
           "Cannot deactivate the last active admin."
         );
       }
     }
-  }
 
-  await db
-    .update(memberships)
-    .set({
-      status: nextStatus,
-      deactivatedAt: nextStatus === "deactivated" ? new Date() : null,
-      updatedAt: new Date(),
-    })
-    .where(
-      and(
-        eq(memberships.id, membershipId),
-        eq(memberships.workspaceId, ctx.workspaceId)
-      )
-    );
+    await tx
+      .update(memberships)
+      .set({
+        status: nextStatus,
+        deactivatedAt: nextStatus === "deactivated" ? new Date() : null,
+        version: sql`${memberships.version} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(memberships.id, membershipId),
+          eq(memberships.workspaceId, ctx.workspaceId)
+        )
+      );
 
-  return nextStatus;
+    return nextStatus;
+  });
 }

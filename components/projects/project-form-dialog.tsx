@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import type { ProjectWithTasks } from "@/server/catalog/service";
+import type { ProjectWithTasks } from "@/lib/types/catalog";
 import { apiJson } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import {
@@ -48,15 +48,20 @@ export function ProjectFormDialog({
     setIsSaving(true);
 
     try {
-      const body = JSON.stringify({ name, code, clientName, billableDefault });
-
       if (editingProject) {
         await apiJson(`/api/w/${slug}/projects/${editingProject.id}`, {
           method: "PATCH",
-          body,
+          body: JSON.stringify({
+            name,
+            code,
+            clientName,
+            billableDefault,
+            expectedVersion: editingProject.version,
+          }),
         });
         toast.success("Project updated.");
       } else {
+        const body = JSON.stringify({ name, code, clientName, billableDefault });
         await apiJson(`/api/w/${slug}/projects`, { method: "POST", body });
         toast.success("Project created.");
       }

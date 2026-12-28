@@ -123,6 +123,7 @@ export const createProjectSchema = z.object({
 
 export const updateProjectSchema = createProjectSchema.extend({
   id: z.string().uuid(),
+  expectedVersion: z.number().int().positive().optional(),
 });
 
 export const createTaskSchema = z.object({
@@ -135,6 +136,7 @@ export const updateTaskSchema = z.object({
   id: z.string().uuid(),
   name: z.string().trim().min(2, "Task name must be at least 2 characters").max(80),
   externalRef: z.string().trim().max(40).optional().or(z.literal("")),
+  expectedVersion: z.number().int().positive().optional(),
 });
 
 export const rejectTimesheetSchema = z.object({
@@ -157,10 +159,11 @@ export const updateMemberSchema = z.object({
   membershipId: z.string().uuid(),
   roles: z.array(roleSchema).min(1),
   approverMembershipId: z.string().uuid().nullable().optional().or(z.literal("")),
+  expectedVersion: z.number().int().positive().optional(),
 });
 
 export const resetMemberPasswordSchema = z.object({
-  userId: z.string().uuid(),
+  membershipId: z.string().uuid(),
   password: z
     .string()
     .min(8, "New password must be at least 8 characters")

@@ -1,4 +1,4 @@
-import { pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { integer, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 export const hourFormatEnum = pgEnum("hour_format", ["hhmm", "decimal"]);
 
@@ -22,3 +22,13 @@ export const users = pgTable("users", {
 
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
+
+/**
+ * Shared PostgreSQL-backed login rate-limit state (serverless / Vercel safe).
+ */
+export const loginAttempts = pgTable("login_attempts", {
+  email: text("email").primaryKey(),
+  attempts: integer("attempts").notNull().default(0),
+  resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

@@ -1,3 +1,5 @@
+import { formatDateDDMMYYYY } from "@/lib/time";
+
 export type ApprovalTab = "pending" | "approved" | "rejected";
 
 export type ApprovalTimesheetStatus =
@@ -124,21 +126,6 @@ export type ActionResult<T = void> =
   | { ok: true; data: T }
   | { ok: false; error: string; code?: string };
 
-const MONTH_SHORT = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-
 const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
 function parseIsoUtc(isoDate: string): Date {
@@ -152,32 +139,23 @@ export function addDaysIso(isoDate: string, days: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
-/** Format week range matching "Dec 14 – Dec 20" (adds year if requested). */
+/** Format week range as DD-MM-YYYY – DD-MM-YYYY. */
 export function formatWeekRange(weekStart: string, includeYear = false): string {
-  const start = parseIsoUtc(weekStart);
-  const end = parseIsoUtc(addDaysIso(weekStart, 6));
-  const startLabel = `${MONTH_SHORT[start.getUTCMonth()]} ${start.getUTCDate()}`;
-  const endLabel = `${MONTH_SHORT[end.getUTCMonth()]} ${end.getUTCDate()}`;
-  if (includeYear) {
-    if (start.getUTCFullYear() !== end.getUTCFullYear()) {
-      return `${startLabel}, ${start.getUTCFullYear()} – ${endLabel}, ${end.getUTCFullYear()}`;
-    }
-    return `${startLabel} – ${endLabel}, ${end.getUTCFullYear()}`;
-  }
-  return `${startLabel} – ${endLabel}`;
+  void includeYear;
+  return `${formatDateDDMMYYYY(weekStart)} – ${formatDateDDMMYYYY(addDaysIso(weekStart, 6))}`;
 }
 
 export function formatDayHeader(isoDate: string): { weekday: string; dayLabel: string } {
   const dt = parseIsoUtc(isoDate);
   return {
     weekday: DAY_SHORT[dt.getUTCDay()],
-    dayLabel: `${MONTH_SHORT[dt.getUTCMonth()]} ${dt.getUTCDate()}`,
+    dayLabel: formatDateDDMMYYYY(isoDate).slice(0, 5),
   };
 }
 
 export function formatLongDate(isoDate: string): string {
   const dt = parseIsoUtc(isoDate);
-  return `${DAY_SHORT[dt.getUTCDay()]}, ${MONTH_SHORT[dt.getUTCMonth()]} ${dt.getUTCDate()}, ${dt.getUTCFullYear()}`;
+  return `${DAY_SHORT[dt.getUTCDay()]}, ${formatDateDDMMYYYY(isoDate)}`;
 }
 
 /** Format integer seconds as H:MM with 2-digit hours when needed (e.g. 50400 -> "14:00"). */
@@ -201,13 +179,11 @@ export function formatDateTime(isoString: string | null): string {
   if (!isoString) return "—";
   const dt = new Date(isoString);
   if (Number.isNaN(dt.getTime())) return "—";
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
+  const timePart = new Intl.DateTimeFormat("en-US", {
     hour: "numeric",
     minute: "2-digit",
   }).format(dt);
+  return `${formatDateDDMMYYYY(dt)} ${timePart}`;
 }
 
 export function formatTimeOnly(isoString: string | null, timeZone: string): string {
