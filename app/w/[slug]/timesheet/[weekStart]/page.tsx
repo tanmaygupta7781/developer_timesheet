@@ -1,3 +1,5 @@
+import { formatDateDDMMYYYY } from "@/lib/time";
+
 export default async function TimesheetWeekPage({
   params,
 }: {
@@ -9,7 +11,7 @@ export default async function TimesheetWeekPage({
       <h1 className="text-xl font-semibold">My Week</h1>
       <p className="text-sm text-muted-foreground">
         Workspace: <code className="font-mono">{slug}</code> · Week starting{" "}
-        <code className="font-mono">{weekStart}</code> — build weekly summary, timed entry list, and Submit/Withdraw here.
+        <code className="font-mono">{formatDateDDMMYYYY(weekStart)}</code> — build weekly summary, timed entry list, and Submit/Withdraw here.
       </p>
     </div>
   );
