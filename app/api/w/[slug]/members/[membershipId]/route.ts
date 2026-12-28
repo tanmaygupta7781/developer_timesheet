@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { requireMembership } from "@/server/auth";
-import { handleApiError } from "@/server/shared/http";
+import {
+  handleApiError,
+  parseJsonBody,
+  parseUuidParam,
+} from "@/server/shared/http";
 import {
   resetMemberPassword,
   toggleMemberStatus,
@@ -12,9 +16,10 @@ export async function PATCH(
   context: { params: Promise<{ slug: string; membershipId: string }> }
 ) {
   try {
-    const { slug, membershipId } = await context.params;
+    const { slug, membershipId: rawMembershipId } = await context.params;
     const ctx = await requireMembership(slug);
-    const body = (await req.json()) as Record<string, unknown>;
+    const membershipId = parseUuidParam(rawMembershipId, "membership ID");
+    const body = await parseJsonBody(req);
 
     if (body.action === "toggleStatus") {
       const status = await toggleMemberStatus(ctx, membershipId);
@@ -23,7 +28,7 @@ export async function PATCH(
 
     if (body.action === "resetPassword") {
       await resetMemberPassword(ctx, {
-        userId: body.userId,
+        membershipId,
         password: body.password,
       });
       return NextResponse.json({ ok: true });

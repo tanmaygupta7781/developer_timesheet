@@ -1,16 +1,21 @@
 import { NextResponse } from "next/server";
 import { requireMembership } from "@/server/auth";
 import { toggleArchiveTask, updateTask } from "@/server/catalog/service";
-import { handleApiError } from "@/server/shared/http";
+import {
+  handleApiError,
+  parseJsonBody,
+  parseUuidParam,
+} from "@/server/shared/http";
 
 export async function PATCH(
   req: Request,
   context: { params: Promise<{ slug: string; taskId: string }> }
 ) {
   try {
-    const { slug, taskId } = await context.params;
+    const { slug, taskId: rawTaskId } = await context.params;
     const ctx = await requireMembership(slug);
-    const body = (await req.json()) as Record<string, unknown>;
+    const taskId = parseUuidParam(rawTaskId, "task ID");
+    const body = await parseJsonBody(req);
 
     if (body.action === "toggleArchive") {
       const task = await toggleArchiveTask(ctx, taskId);

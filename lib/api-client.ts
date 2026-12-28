@@ -1,18 +1,31 @@
 /**
- * Lightweight JSON fetch helper for client components calling /api/w/[slug]/... routes.
+ * Lightweight JSON fetch helper for client components calling API routes.
  */
 export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
+    credentials: "same-origin",
     headers: {
-      "Content-Type": "application/json",
+      ...(init?.body ? { "Content-Type": "application/json" } : {}),
       ...init?.headers,
     },
   });
 
-  const data = (await res.json()) as T & { error?: { message?: string } };
-  if (!res.ok) {
-    throw new Error(data.error?.message ?? "Request failed.");
+  const text = await res.text();
+  let data: (T & { error?: { message?: string } }) | null = null;
+  if (text) {
+    try {
+      data = JSON.parse(text) as T & { error?: { message?: string } };
+    } catch {
+      if (!res.ok) {
+        throw new Error(`Request failed (${res.status}).`);
+      }
+      throw new Error("Invalid JSON response from server.");
+    }
   }
-  return data;
+
+  if (!res.ok) {
+    throw new Error(data?.error?.message ?? `Request failed (${res.status}).`);
+  }
+  return (data ?? {}) as T;
 }

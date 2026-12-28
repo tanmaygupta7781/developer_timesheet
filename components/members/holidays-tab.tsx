@@ -3,11 +3,10 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { CalendarPlus, Trash2, Unlock } from "lucide-react";
-import type { Holiday } from "@/db/schema";
 import { apiJson } from "@/lib/api-client";
 import { formatDateDDMMYYYY } from "@/lib/time";
-import type { DayOverrideRow } from "@/server/workspaces/holidays";
-import type { MemberRow } from "@/server/workspaces/service";
+import type { DayOverrideRow, HolidayDTO } from "@/lib/types/holidays";
+import type { MemberRow } from "@/lib/types/members";
 import {
   AddHolidayDialog,
   UnlockDateDialog,
@@ -27,7 +26,7 @@ import {
 interface HolidaysTabProps {
   slug: string;
   members: MemberRow[];
-  holidays: Holiday[];
+  holidays: HolidayDTO[];
   overrides: DayOverrideRow[];
   onChanged: () => Promise<void>;
 }
@@ -44,7 +43,7 @@ export function HolidaysTab({
   const [overrideOpen, setOverrideOpen] = React.useState(false);
   const [overrideDate, setOverrideDate] = React.useState("");
   const [lockOverrideDate, setLockOverrideDate] = React.useState(false);
-  const [confirmHoliday, setConfirmHoliday] = React.useState<Holiday | null>(
+  const [confirmHoliday, setConfirmHoliday] = React.useState<HolidayDTO | null>(
     null
   );
   const [confirmOverride, setConfirmOverride] =

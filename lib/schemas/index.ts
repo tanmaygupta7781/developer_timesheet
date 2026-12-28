@@ -160,7 +160,7 @@ export const updateMemberSchema = z.object({
 });
 
 export const resetMemberPasswordSchema = z.object({
-  userId: z.string().uuid(),
+  membershipId: z.string().uuid(),
   password: z
     .string()
     .min(8, "New password must be at least 8 characters")

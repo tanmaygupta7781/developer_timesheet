@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireMembership } from "@/server/auth";
 import { createProject, getProjectsWithTasks } from "@/server/catalog/service";
-import { handleApiError } from "@/server/shared/http";
+import { handleApiError, parseJsonBody } from "@/server/shared/http";
 import { getTrackingProjects } from "@/server/tracking/service";
 
 export async function GET(
@@ -34,7 +34,7 @@ export async function POST(
   try {
     const { slug } = await context.params;
     const ctx = await requireMembership(slug);
-    const body = await req.json();
+    const body = await parseJsonBody(req);
     const project = await createProject(ctx, body);
     return NextResponse.json({ project }, { status: 201 });
   } catch (err) {

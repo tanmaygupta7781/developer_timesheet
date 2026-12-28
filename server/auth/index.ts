@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { and, count, eq, isNull } from "drizzle-orm";
@@ -8,6 +9,11 @@ import { memberships, timesheets, users, workspaces } from "@/db/schema";
 import { DEFAULT_WORKSPACE_SLUG } from "@/lib/constants";
 import type { Role } from "@/lib/permissions";
 import { AppError } from "@/server/shared/errors";
+import {
+  clearLoginAttempts,
+  isLoginRateLimited,
+  recordFailedLogin,
+} from "@/server/shared/rate-limit";
 import { verifyPassword } from "./password";
 
 export interface WorkspaceContext {
@@ -48,6 +54,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const { email, password } = parsed.data;
 
+        if (isLoginRateLimited(email)) {
+          return null;
+        }
+
         const [user] = await db
           .select({
             id: users.id,
@@ -60,8 +70,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           .where(eq(users.email, email))
           .limit(1);
 
-        if (!user || user.deletedAt !== null) return null;
-        if (!verifyPassword(password, user.passwordHash)) return null;
+        if (!user || user.deletedAt !== null) {
+          recordFailedLogin(email);
+          return null;
+        }
+        if (!(await verifyPassword(password, user.passwordHash))) {
+          recordFailedLogin(email);
+          return null;
+        }
 
         // Require an active membership in the default workspace to sign in.
         const [activeMembership] = await db
@@ -77,7 +93,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           )
           .limit(1);
 
-        if (!activeMembership) return null;
+        if (!activeMembership) {
+          recordFailedLogin(email);
+          return null;
+        }
+
+        clearLoginAttempts(email);
 
         return {
           id: user.id,
@@ -107,11 +128,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
  * Verify session exists and return basic user identity.
  * Always use `requireMembership(slug)` inside workspace pages/actions for fresh DB roles.
  */
-export async function requireUser(): Promise<{
+export const requireUser = cache(async (): Promise<{
   id: string;
   email: string;
   name: string;
-}> {
+}> => {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) {
@@ -134,44 +155,46 @@ export async function requireUser(): Promise<{
   }
 
   return { id: user.id, email: user.email, name: user.name };
-}
+});
 
 /**
  * Load fresh workspace membership & roles from PostgreSQL on every request (BR-20).
- * Blocks deactivated members immediately.
+ * Blocks deactivated members immediately. Cached per-request via React cache().
  */
-export async function requireMembership(slug: string): Promise<WorkspaceContext> {
-  const user = await requireUser();
+export const requireMembership = cache(
+  async (slug: string): Promise<WorkspaceContext> => {
+    const user = await requireUser();
 
-  const [row] = await db
-    .select({
-      workspaceId: workspaces.id,
-      workspaceSlug: workspaces.slug,
-      workspaceName: workspaces.name,
-      membershipId: memberships.id,
-      roles: memberships.roles,
-      status: memberships.status,
-    })
-    .from(memberships)
-    .innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
-    .where(and(eq(workspaces.slug, slug), eq(memberships.userId, user.id)))
-    .limit(1);
+    const [row] = await db
+      .select({
+        workspaceId: workspaces.id,
+        workspaceSlug: workspaces.slug,
+        workspaceName: workspaces.name,
+        membershipId: memberships.id,
+        roles: memberships.roles,
+        status: memberships.status,
+      })
+      .from(memberships)
+      .innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
+      .where(and(eq(workspaces.slug, slug), eq(memberships.userId, user.id)))
+      .limit(1);
 
-  if (!row || row.status !== "active") {
-    throw new AppError("FORBIDDEN", 403, "You do not have access to this workspace.");
+    if (!row || row.status !== "active") {
+      throw new AppError("FORBIDDEN", 403, "You do not have access to this workspace.");
+    }
+
+    return {
+      userId: user.id,
+      email: user.email,
+      name: user.name,
+      workspaceId: row.workspaceId,
+      workspaceSlug: row.workspaceSlug,
+      workspaceName: row.workspaceName,
+      membershipId: row.membershipId,
+      roles: row.roles as Role[],
+    };
   }
-
-  return {
-    userId: user.id,
-    email: user.email,
-    name: user.name,
-    workspaceId: row.workspaceId,
-    workspaceSlug: row.workspaceSlug,
-    workspaceName: row.workspaceName,
-    membershipId: row.membershipId,
-    roles: row.roles as Role[],
-  };
-}
+);
 
 /**
  * Count submitted timesheets pending review for the sidebar badge.

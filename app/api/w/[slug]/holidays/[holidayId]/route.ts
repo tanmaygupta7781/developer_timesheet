@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireMembership } from "@/server/auth";
-import { handleApiError } from "@/server/shared/http";
+import { handleApiError, parseUuidParam } from "@/server/shared/http";
 import { deleteHoliday } from "@/server/workspaces/holidays";
 
 export async function DELETE(
@@ -8,8 +8,9 @@ export async function DELETE(
   context: { params: Promise<{ slug: string; holidayId: string }> }
 ) {
   try {
-    const { slug, holidayId } = await context.params;
+    const { slug, holidayId: rawHolidayId } = await context.params;
     const ctx = await requireMembership(slug);
+    const holidayId = parseUuidParam(rawHolidayId, "holiday ID");
     await deleteHoliday(ctx, holidayId);
     return NextResponse.json({ ok: true });
   } catch (err) {

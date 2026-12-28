@@ -10,6 +10,7 @@ import {
   updateTaskSchema,
 } from "@/lib/schemas";
 import type { WorkspaceContext } from "@/server/auth";
+import { getPgError, isUniqueViolation } from "@/server/shared/db-errors";
 import { AppError } from "@/server/shared/errors";
 
 export type ProjectWithTasks = Project & {
@@ -26,23 +27,6 @@ const assertCanManage = (ctx: WorkspaceContext) => {
   }
 }
 
-const getPgError = (
-  err: unknown
-): { code?: string; constraint?: string } | null => {
-  let current: unknown = err;
-  for (let i = 0; i < 4 && typeof current === "object" && current !== null; i++) {
-    const obj = current as { code?: unknown; constraint?: unknown; cause?: unknown };
-    if (typeof obj.code === "string") {
-      return {
-        code: obj.code,
-        constraint: typeof obj.constraint === "string" ? obj.constraint : undefined,
-      };
-    }
-    current = obj.cause;
-  }
-  return null;
-}
-
 const getDuplicateProjectMessage = (err: unknown): string | null => {
   const pgErr = getPgError(err);
   if (pgErr?.code !== "23505") return null;
@@ -53,11 +37,7 @@ const getDuplicateProjectMessage = (err: unknown): string | null => {
     return "An active project with this name already exists.";
   }
   return "A project with this name or code already exists.";
-}
-
-const isUniqueViolation = (err: unknown): boolean => {
-  return getPgError(err)?.code === "23505";
-}
+};
 
 /**
  * List all projects in the workspace along with their nested tasks.

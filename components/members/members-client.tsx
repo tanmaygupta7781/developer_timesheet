@@ -3,10 +3,9 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { KeyRound, Pencil, Plus, UserCheck, UserX } from "lucide-react";
-import type { Holiday } from "@/db/schema";
 import { apiJson } from "@/lib/api-client";
-import type { DayOverrideRow } from "@/server/workspaces/holidays";
-import type { MemberRow } from "@/server/workspaces/service";
+import type { DayOverrideRow, HolidayDTO } from "@/lib/types/holidays";
+import type { MemberRow } from "@/lib/types/members";
 import { HolidaysTab } from "@/components/members/holidays-tab";
 import { MemberFormDialog } from "@/components/members/member-form-dialog";
 import { ResetPasswordDialog } from "@/components/members/reset-password-dialog";
@@ -24,25 +23,22 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 
-const fetchWorkspaceData = async (slug: string) => {
-  const [mResult, hResult] = await Promise.allSettled([
-    apiJson<{ members: MemberRow[] }>(`/api/w/${slug}/members`),
-    apiJson<{ holidays: Holiday[]; overrides: DayOverrideRow[] }>(
-      `/api/w/${slug}/holidays`
-    ),
+const fetchHolidaysAndOverrides = async (slug: string) => {
+  const [hResult, oResult] = await Promise.allSettled([
+    apiJson<{ holidays: HolidayDTO[] }>(`/api/w/${slug}/holidays`),
+    apiJson<{ overrides: DayOverrideRow[] }>(`/api/w/${slug}/day-overrides`),
   ]);
 
-  if (mResult.status === "rejected") {
-    toast.error(mResult.reason?.message ?? "Failed to load members.");
-  }
   if (hResult.status === "rejected") {
     toast.error(hResult.reason?.message ?? "Failed to load holidays.");
   }
+  if (oResult.status === "rejected") {
+    toast.error(oResult.reason?.message ?? "Failed to load overrides.");
+  }
 
   return {
-    members: mResult.status === "fulfilled" ? mResult.value.members : null,
     holidays: hResult.status === "fulfilled" ? hResult.value.holidays : null,
-    overrides: hResult.status === "fulfilled" ? hResult.value.overrides : null,
+    overrides: oResult.status === "fulfilled" ? oResult.value.overrides : null,
   };
 };
 
@@ -57,9 +53,11 @@ export function MembersClient({
     "members"
   );
   const [members, setMembers] = React.useState<MemberRow[]>([]);
-  const [holidays, setHolidays] = React.useState<Holiday[]>([]);
+  const [holidays, setHolidays] = React.useState<HolidayDTO[]>([]);
   const [overrides, setOverrides] = React.useState<DayOverrideRow[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
+  const [isHolidaysLoading, setIsHolidaysLoading] = React.useState(false);
+  const [holidaysLoaded, setHolidaysLoaded] = React.useState(false);
   const [isUpdating, setIsUpdating] = React.useState(false);
 
   const [memberModalOpen, setMemberModalOpen] = React.useState(false);
@@ -71,21 +69,28 @@ export function MembersClient({
     null
   );
 
-  const loadAll = React.useCallback(async () => {
-    const data = await fetchWorkspaceData(slug);
-    if (data.members) setMembers(data.members);
+  const loadMembers = React.useCallback(async () => {
+    const data = await apiJson<{ members: MemberRow[] }>(`/api/w/${slug}/members`);
+    setMembers(data.members);
+  }, [slug]);
+
+  const loadHolidaysAndOverrides = React.useCallback(async () => {
+    const data = await fetchHolidaysAndOverrides(slug);
     if (data.holidays) setHolidays(data.holidays);
     if (data.overrides) setOverrides(data.overrides);
+    setHolidaysLoaded(true);
   }, [slug]);
 
   React.useEffect(() => {
     let cancelled = false;
-    fetchWorkspaceData(slug)
+    apiJson<{ members: MemberRow[] }>(`/api/w/${slug}/members`)
       .then((data) => {
-        if (cancelled) return;
-        if (data.members) setMembers(data.members);
-        if (data.holidays) setHolidays(data.holidays);
-        if (data.overrides) setOverrides(data.overrides);
+        if (!cancelled) setMembers(data.members);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          toast.error(err instanceof Error ? err.message : "Failed to load members.");
+        }
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
@@ -94,6 +99,17 @@ export function MembersClient({
       cancelled = true;
     };
   }, [slug]);
+
+  const handleTabChange = (value: string) => {
+    const nextTab = value as "members" | "holidays";
+    setActiveTab(nextTab);
+    if (nextTab === "holidays" && !holidaysLoaded && !isHolidaysLoading) {
+      setIsHolidaysLoading(true);
+      void loadHolidaysAndOverrides().finally(() => {
+        setIsHolidaysLoading(false);
+      });
+    }
+  };
 
   const approverCandidates = members.filter(
     (m) =>
@@ -114,7 +130,7 @@ export function MembersClient({
           : `${member.name} reactivated.`
       );
       setConfirmMember(null);
-      await loadAll();
+      await loadMembers();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update status.");
     } finally {
@@ -148,19 +164,18 @@ export function MembersClient({
         )}
       </div>
 
-      <Tabs
-        value={activeTab}
-        onValueChange={(v) => setActiveTab(v as "members" | "holidays")}
-      >
+      <Tabs value={activeTab} onValueChange={handleTabChange}>
         <TabsList>
           <TabsTrigger value="members">Members ({members.length})</TabsTrigger>
           <TabsTrigger value="holidays">
-            Holidays &amp; Overrides ({holidays.length})
+            {holidaysLoaded
+              ? `Holidays & Overrides (${holidays.length})`
+              : "Holidays & Overrides"}
           </TabsTrigger>
         </TabsList>
       </Tabs>
 
-      {isLoading ? (
+      {(activeTab === "members" ? isLoading : isHolidaysLoading) ? (
         <Card className="flex-1 overflow-hidden">
           <CardContent className="animate-pulse space-y-3 p-4">
             <div className="h-9 w-full rounded-md bg-muted" />
@@ -303,7 +318,7 @@ export function MembersClient({
             members={members}
             holidays={holidays}
             overrides={overrides}
-            onChanged={loadAll}
+            onChanged={loadHolidaysAndOverrides}
           />
         </div>
       )}
@@ -315,7 +330,7 @@ export function MembersClient({
         onOpenChange={setMemberModalOpen}
         editingMember={editingMember}
         approverCandidates={approverCandidates}
-        onSaved={loadAll}
+        onSaved={loadMembers}
       />
 
       <ResetPasswordDialog

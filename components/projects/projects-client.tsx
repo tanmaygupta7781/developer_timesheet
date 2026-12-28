@@ -10,7 +10,7 @@ import {
   Pencil,
   Plus,
 } from "lucide-react";
-import type { ProjectWithTasks } from "@/server/catalog/service";
+import type { ProjectWithTasks } from "@/lib/types/catalog";
 import { apiJson } from "@/lib/api-client";
 import { ProjectFormDialog } from "@/components/projects/project-form-dialog";
 import { TasksDrawer } from "@/components/projects/tasks-drawer";

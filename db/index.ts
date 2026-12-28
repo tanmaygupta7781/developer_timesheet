@@ -1,6 +1,7 @@
 import "server-only";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { normalizePgConnectionString } from "./connection-string";
 import * as schema from "./schema";
 
 const globalForDb = globalThis as unknown as {
@@ -10,7 +11,7 @@ const globalForDb = globalThis as unknown as {
 const pool =
   globalForDb.pgPool ??
   new Pool({
-    connectionString: process.env.DATABASE_URL,
+    connectionString: normalizePgConnectionString(process.env.DATABASE_URL),
   });
 
 if (process.env.NODE_ENV !== "production") {

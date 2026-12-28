@@ -15,6 +15,7 @@ import "dotenv/config";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { normalizePgConnectionString } from "./connection-string";
 import * as schema from "./schema";
 import { DEFAULT_WORKSPACE_NAME, DEFAULT_WORKSPACE_SLUG } from "../lib/constants";
 import { getWeekStartDate } from "../lib/time";
@@ -84,7 +85,9 @@ async function main() {
     throw new Error("Refusing to run db:seed in production!");
   }
 
-  const dbUrl = process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL;
+  const dbUrl = normalizePgConnectionString(
+    process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL
+  );
   if (!dbUrl) {
     throw new Error("DATABASE_URL is not set in .env");
   }
@@ -134,7 +137,7 @@ async function main() {
         .values({
           email,
           name: u.name,
-          passwordHash: hashPassword(seedPassword),
+          passwordHash: await hashPassword(seedPassword),
           timeZone: "Asia/Kolkata",
         })
         .onConflictDoNothing({ target: schema.users.email });

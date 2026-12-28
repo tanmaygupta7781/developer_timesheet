@@ -4,7 +4,7 @@ import * as React from "react";
 import { toast } from "sonner";
 import { apiJson } from "@/lib/api-client";
 import { formatDateDDMMYYYY } from "@/lib/time";
-import type { MemberRow } from "@/server/workspaces/service";
+import type { MemberRow } from "@/lib/types/members";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,

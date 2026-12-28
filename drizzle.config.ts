@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { defineConfig } from "drizzle-kit";
+import { normalizePgConnectionString } from "./db/connection-string";
 
 export default defineConfig({
   schema: "./db/schema/index.ts",
@@ -7,7 +8,10 @@ export default defineConfig({
   dialect: "postgresql",
   dbCredentials: {
     // Uses unpooled connection for migrations when available (e.g. Neon)
-    url: process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL ?? "",
+    url:
+      normalizePgConnectionString(
+        process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL
+      ) ?? "",
   },
   strict: true,
   verbose: true,
