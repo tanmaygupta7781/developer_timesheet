@@ -6,5 +6,5 @@ export default async function TimerPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  return <TimerClient slug={slug} />;
+  return <TimerClient slug={slug} /> ;
 }
