@@ -31,11 +31,18 @@ import { cn } from "@/lib/utils";
 interface ProjectsClientProps {
   slug: string;
   canEdit: boolean;
+  initialProjects?: ProjectWithTasks[];
 }
 
-export function ProjectsClient({ slug, canEdit }: ProjectsClientProps) {
-  const [projects, setProjects] = React.useState<ProjectWithTasks[]>([]);
-  const [isLoading, setIsLoading] = React.useState(true);
+export function ProjectsClient({
+  slug,
+  canEdit,
+  initialProjects,
+}: ProjectsClientProps) {
+  const [projects, setProjects] = React.useState<ProjectWithTasks[]>(
+    initialProjects ?? []
+  );
+  const [isLoading, setIsLoading] = React.useState(initialProjects === undefined);
   const [isUpdating, setIsUpdating] = React.useState(false);
   const [filterTab, setFilterTab] = React.useState<"active" | "archived">("active");
 
@@ -55,6 +62,7 @@ export function ProjectsClient({ slug, canEdit }: ProjectsClientProps) {
   }, [slug]);
 
   React.useEffect(() => {
+    if (initialProjects !== undefined) return;
     let cancelled = false;
     apiJson<{ projects: ProjectWithTasks[] }>(`/api/w/${slug}/projects`)
       .then((data) => {
@@ -71,7 +79,7 @@ export function ProjectsClient({ slug, canEdit }: ProjectsClientProps) {
     return () => {
       cancelled = true;
     };
-  }, [slug]);
+  }, [slug, initialProjects]);
 
   const activeProjects = projects.filter((p) => p.archivedAt === null);
   const archivedProjects = projects.filter((p) => p.archivedAt !== null);
@@ -83,7 +91,10 @@ export function ProjectsClient({ slug, canEdit }: ProjectsClientProps) {
     try {
       await apiJson(`/api/w/${slug}/projects/${project.id}`, {
         method: "PATCH",
-        body: JSON.stringify({ action: "toggleArchive" }),
+        body: JSON.stringify({
+          action: "toggleArchive",
+          expectedVersion: project.version,
+        }),
       });
       toast.success(
         project.archivedAt ? `"${project.name}" restored.` : `"${project.name}" archived.`

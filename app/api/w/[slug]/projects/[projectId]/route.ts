@@ -18,7 +18,9 @@ export async function PATCH(
     const body = await parseJsonBody(req);
 
     if (body.action === "toggleArchive") {
-      const project = await toggleArchiveProject(ctx, projectId);
+      const expectedVersion =
+        typeof body.expectedVersion === "number" ? body.expectedVersion : undefined;
+      const project = await toggleArchiveProject(ctx, projectId, expectedVersion);
       return NextResponse.json({ project });
     }
 

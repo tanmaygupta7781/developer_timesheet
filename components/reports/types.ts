@@ -1,3 +1,5 @@
+import { formatDateDDMMYYYY } from "@/lib/time";
+
 export type ReportViewMode = "summary" | "detailed";
 export type ReportBillableFilter = "all" | "billable" | "non_billable";
 export type ReportStatusFilter =
@@ -74,28 +76,8 @@ export interface ReportFilterOptions {
   scopeLabel: string;
 }
 
-const MONTH_SHORT = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-
 function toIsoDateUtc(dt: Date): string {
   return dt.toISOString().slice(0, 10);
-}
-
-function parseIsoUtc(isoDate: string): Date {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  return new Date(Date.UTC(y || 1970, (m || 1) - 1, d || 1));
 }
 
 export function getPresetDateRange(
@@ -143,21 +125,13 @@ export function getPresetDateRange(
   }
 }
 
-/** Format "Dec 1 – Dec 31, 2026" matching the screenshot design. */
+/** Format date range as DD-MM-YYYY – DD-MM-YYYY. */
 export function formatDateRangeLabel(from: string, to: string): string {
-  const start = parseIsoUtc(from);
-  const end = parseIsoUtc(to);
-  const startStr = `${MONTH_SHORT[start.getUTCMonth()]} ${start.getUTCDate()}`;
-  const endStr = `${MONTH_SHORT[end.getUTCMonth()]} ${end.getUTCDate()}`;
-  if (start.getUTCFullYear() !== end.getUTCFullYear()) {
-    return `${startStr}, ${start.getUTCFullYear()} – ${endStr}, ${end.getUTCFullYear()}`;
-  }
-  return `${startStr} – ${endStr}, ${end.getUTCFullYear()}`;
+  return `${formatDateDDMMYYYY(from)} – ${formatDateDDMMYYYY(to)}`;
 }
 
 export function formatShortDate(isoDate: string): string {
-  const dt = parseIsoUtc(isoDate);
-  return `${MONTH_SHORT[dt.getUTCMonth()]} ${dt.getUTCDate()}, ${dt.getUTCFullYear()}`;
+  return formatDateDDMMYYYY(isoDate);
 }
 
 /** Format integer seconds as H:MM (e.g. 403200 -> "112:00", 28800 -> "8:00"). */

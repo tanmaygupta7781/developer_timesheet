@@ -54,7 +54,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const { email, password } = parsed.data;
 
-        if (isLoginRateLimited(email)) {
+        if (await isLoginRateLimited(email)) {
           return null;
         }
 
@@ -71,11 +71,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           .limit(1);
 
         if (!user || user.deletedAt !== null) {
-          recordFailedLogin(email);
+          await recordFailedLogin(email);
           return null;
         }
         if (!(await verifyPassword(password, user.passwordHash))) {
-          recordFailedLogin(email);
+          await recordFailedLogin(email);
           return null;
         }
 
@@ -94,11 +94,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           .limit(1);
 
         if (!activeMembership) {
-          recordFailedLogin(email);
+          await recordFailedLogin(email);
           return null;
         }
 
-        clearLoginAttempts(email);
+        await clearLoginAttempts(email);
 
         return {
           id: user.id,

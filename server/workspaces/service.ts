@@ -8,20 +8,12 @@ import {
   resetMemberPasswordSchema,
   updateMemberSchema,
 } from "@/lib/schemas";
+import type { MemberRow } from "@/lib/types/members";
 import type { WorkspaceContext } from "@/server/auth";
 import { hashPassword } from "@/server/auth/password";
 import { AppError } from "@/server/shared/errors";
 
-export interface MemberRow {
-  membershipId: string;
-  userId: string;
-  name: string;
-  email: string;
-  roles: Role[];
-  status: "active" | "deactivated";
-  approverMembershipId: string | null;
-  approverName: string | null;
-}
+export type { MemberRow };
 
 const assertAdmin = (ctx: WorkspaceContext) => {
   if (!canManageMembers(ctx.roles)) {
@@ -110,6 +102,7 @@ export async function getMembers(ctx: WorkspaceContext): Promise<MemberRow[]> {
       roles: memberships.roles,
       status: memberships.status,
       approverMembershipId: memberships.approverMembershipId,
+      version: memberships.version,
     })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
@@ -131,6 +124,7 @@ export async function getMembers(ctx: WorkspaceContext): Promise<MemberRow[]> {
     approverName: r.approverMembershipId
       ? (nameByMembership.get(r.approverMembershipId) ?? null)
       : null,
+    version: r.version,
   }));
 }
 
@@ -207,6 +201,7 @@ export async function createMember(
     status: created.membership.status,
     approverMembershipId: created.membership.approverMembershipId,
     approverName,
+    version: created.membership.version,
   };
 }
 
@@ -224,7 +219,8 @@ export async function updateMember(
     );
   }
 
-  const { membershipId, roles, approverMembershipId } = parsed.data;
+  const { membershipId, roles, approverMembershipId, expectedVersion } =
+    parsed.data;
   const cleanRoles = normalizeRoles(roles);
   const cleanApproverId = approverMembershipId || null;
 
@@ -263,6 +259,17 @@ export async function updateMember(
       );
     }
 
+    if (
+      expectedVersion !== undefined &&
+      existing.version !== expectedVersion
+    ) {
+      throw new AppError(
+        "VERSION_CONFLICT",
+        409,
+        "This member was updated by someone else. Please refresh and try again."
+      );
+    }
+
     if (existing.roles.includes("admin") && !cleanRoles.includes("admin")) {
       await assertAnotherActiveAdminExists(
         tx,
@@ -277,6 +284,7 @@ export async function updateMember(
       .set({
         roles: cleanRoles,
         approverMembershipId: cleanApproverId,
+        version: sql`${memberships.version} + 1`,
         updatedAt: new Date(),
       })
       .where(
@@ -344,7 +352,8 @@ export async function resetMemberPassword(
 
 export async function toggleMemberStatus(
   ctx: WorkspaceContext,
-  membershipId: string
+  membershipId: string,
+  expectedVersion?: number
 ): Promise<"active" | "deactivated"> {
   assertAdmin(ctx);
 
@@ -363,6 +372,17 @@ export async function toggleMemberStatus(
 
     if (!existing) {
       throw new AppError("NOT_FOUND", 404, "Member not found.");
+    }
+
+    if (
+      expectedVersion !== undefined &&
+      existing.version !== expectedVersion
+    ) {
+      throw new AppError(
+        "VERSION_CONFLICT",
+        409,
+        "This member was updated by someone else. Please refresh and try again."
+      );
     }
 
     const nextStatus = existing.status === "active" ? "deactivated" : "active";
@@ -391,6 +411,7 @@ export async function toggleMemberStatus(
       .set({
         status: nextStatus,
         deactivatedAt: nextStatus === "deactivated" ? new Date() : null,
+        version: sql`${memberships.version} + 1`,
         updatedAt: new Date(),
       })
       .where(

@@ -48,15 +48,20 @@ export function ProjectFormDialog({
     setIsSaving(true);
 
     try {
-      const body = JSON.stringify({ name, code, clientName, billableDefault });
-
       if (editingProject) {
         await apiJson(`/api/w/${slug}/projects/${editingProject.id}`, {
           method: "PATCH",
-          body,
+          body: JSON.stringify({
+            name,
+            code,
+            clientName,
+            billableDefault,
+            expectedVersion: editingProject.version,
+          }),
         });
         toast.success("Project updated.");
       } else {
+        const body = JSON.stringify({ name, code, clientName, billableDefault });
         await apiJson(`/api/w/${slug}/projects`, { method: "POST", body });
         toast.success("Project created.");
       }

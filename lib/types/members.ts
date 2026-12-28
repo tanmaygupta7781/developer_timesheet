@@ -9,4 +9,5 @@ export interface MemberRow {
   status: "active" | "deactivated";
   approverMembershipId: string | null;
   approverName: string | null;
+  version: number;
 }

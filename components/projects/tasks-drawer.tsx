@@ -64,9 +64,14 @@ export function TasksDrawer({
   const handleSaveEdit = async (taskId: string) => {
     setIsSaving(true);
     try {
+      const targetTask = project.tasks.find((t) => t.id === taskId);
       await apiJson(`/api/w/${slug}/tasks/${taskId}`, {
         method: "PATCH",
-        body: JSON.stringify({ name: editName, externalRef: editRef }),
+        body: JSON.stringify({
+          name: editName,
+          externalRef: editRef,
+          expectedVersion: targetTask?.version,
+        }),
       });
       toast.success("Task updated.");
       setEditingId(null);
@@ -83,7 +88,10 @@ export function TasksDrawer({
     try {
       await apiJson(`/api/w/${slug}/tasks/${task.id}`, {
         method: "PATCH",
-        body: JSON.stringify({ action: "toggleArchive" }),
+        body: JSON.stringify({
+          action: "toggleArchive",
+          expectedVersion: task.version,
+        }),
       });
       toast.success(task.archivedAt ? "Task restored." : "Task archived.");
       setConfirmTask(null);

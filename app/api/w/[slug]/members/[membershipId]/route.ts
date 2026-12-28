@@ -22,7 +22,9 @@ export async function PATCH(
     const body = await parseJsonBody(req);
 
     if (body.action === "toggleStatus") {
-      const status = await toggleMemberStatus(ctx, membershipId);
+      const expectedVersion =
+        typeof body.expectedVersion === "number" ? body.expectedVersion : undefined;
+      const status = await toggleMemberStatus(ctx, membershipId, expectedVersion);
       return NextResponse.json({ status });
     }
 

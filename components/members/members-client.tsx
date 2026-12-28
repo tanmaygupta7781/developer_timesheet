@@ -45,17 +45,21 @@ const fetchHolidaysAndOverrides = async (slug: string) => {
 export function MembersClient({
   slug,
   currentUserId,
+  initialMembers,
 }: {
   slug: string;
   currentUserId: string;
+  initialMembers?: MemberRow[];
 }) {
   const [activeTab, setActiveTab] = React.useState<"members" | "holidays">(
     "members"
   );
-  const [members, setMembers] = React.useState<MemberRow[]>([]);
+  const [members, setMembers] = React.useState<MemberRow[]>(
+    initialMembers ?? []
+  );
   const [holidays, setHolidays] = React.useState<HolidayDTO[]>([]);
   const [overrides, setOverrides] = React.useState<DayOverrideRow[]>([]);
-  const [isLoading, setIsLoading] = React.useState(true);
+  const [isLoading, setIsLoading] = React.useState(initialMembers === undefined);
   const [isHolidaysLoading, setIsHolidaysLoading] = React.useState(false);
   const [holidaysLoaded, setHolidaysLoaded] = React.useState(false);
   const [isUpdating, setIsUpdating] = React.useState(false);
@@ -82,6 +86,7 @@ export function MembersClient({
   }, [slug]);
 
   React.useEffect(() => {
+    if (initialMembers !== undefined) return;
     let cancelled = false;
     apiJson<{ members: MemberRow[] }>(`/api/w/${slug}/members`)
       .then((data) => {
@@ -98,7 +103,7 @@ export function MembersClient({
     return () => {
       cancelled = true;
     };
-  }, [slug]);
+  }, [slug, initialMembers]);
 
   const handleTabChange = (value: string) => {
     const nextTab = value as "members" | "holidays";
@@ -122,7 +127,13 @@ export function MembersClient({
     try {
       const res = await apiJson<{ status: "active" | "deactivated" }>(
         `/api/w/${slug}/members/${member.membershipId}`,
-        { method: "PATCH", body: JSON.stringify({ action: "toggleStatus" }) }
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            action: "toggleStatus",
+            expectedVersion: member.version,
+          }),
+        }
       );
       toast.success(
         res.status === "deactivated"

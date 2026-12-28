@@ -36,6 +36,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { formatDateDDMMYYYY } from "@/lib/time";
 import {
   apiFetch,
   formatDuration,
@@ -96,11 +97,7 @@ function shiftWeek(weekStart: string, days: number) {
 }
 
 function formatWeekDate(date: string) {
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(`${date}T00:00:00.000Z`));
+  return formatDateDDMMYYYY(date);
 }
 
 export function TimesheetClient({
@@ -444,7 +441,9 @@ export function TimesheetClient({
                     {data.days.map((day) => (
                       <TableHead key={day.localDate} className="text-right">
                         <span>{day.label}</span>
-                        <span className="mt-1 block font-normal text-muted-foreground">{day.localDate.slice(5)}</span>
+                        <span className="mt-1 block font-normal text-muted-foreground">
+                          {formatDateDDMMYYYY(day.localDate).slice(0, 5)}
+                        </span>
                       </TableHead>
                     ))}
                     <TableHead className="text-right">Total</TableHead>
@@ -498,7 +497,9 @@ export function TimesheetClient({
                   <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
                     <div className="space-y-1">
                       <CardTitle>{day.label}, {formatWeekDate(day.localDate)}</CardTitle>
-                      <CardDescription>{day.localDate} · {formatDuration(day.totalSeconds)}</CardDescription>
+                      <CardDescription>
+                        {formatDateDDMMYYYY(day.localDate)} · {formatDuration(day.totalSeconds)}
+                      </CardDescription>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {day.isWeekend && <Badge variant="secondary">Weekend</Badge>}
@@ -592,11 +593,7 @@ export function TimesheetClient({
                       <span className="absolute -left-1.5 top-1 size-3 rounded-full border-2 border-background bg-primary" aria-hidden="true" />
                       <p className="font-medium capitalize">{event.action.replace("_", " ")}</p>
                       <p className="text-sm text-muted-foreground">
-                        {new Intl.DateTimeFormat(undefined, {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                          timeZone,
-                        }).format(new Date(event.createdAt))}
+                        {formatDateDDMMYYYY(event.createdAt)} {formatTime(event.createdAt, timeZone)}
                         {" · "}{event.fromStatus} → {event.toStatus}
                       </p>
                       {event.comment && <p className="mt-1 whitespace-pre-wrap text-sm">{event.comment}</p>}

@@ -1,52 +1,53 @@
 import "server-only";
-
-interface AttemptRecord {
-  count: number;
-  resetAt: number;
-}
+import { eq, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { loginAttempts } from "@/db/schema";
 
 const WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const MAX_ATTEMPTS = 10;
 
-const globalForRateLimit = globalThis as unknown as {
-  loginAttempts?: Map<string, AttemptRecord>;
-};
+export async function isLoginRateLimited(email: string): Promise<boolean> {
+  const now = new Date();
+  const [row] = await db
+    .select({
+      attempts: loginAttempts.attempts,
+      resetAt: loginAttempts.resetAt,
+    })
+    .from(loginAttempts)
+    .where(eq(loginAttempts.email, email))
+    .limit(1);
 
-const attempts = globalForRateLimit.loginAttempts ?? new Map<string, AttemptRecord>();
-if (process.env.NODE_ENV !== "production") {
-  globalForRateLimit.loginAttempts = attempts;
-}
-
-const pruneExpired = (now: number) => {
-  if (attempts.size < 500) return;
-  for (const [key, entry] of attempts) {
-    if (entry.resetAt <= now) attempts.delete(key);
-  }
-};
-
-export function isLoginRateLimited(key: string): boolean {
-  const now = Date.now();
-  const entry = attempts.get(key);
-  if (!entry) return false;
-  if (entry.resetAt <= now) {
-    attempts.delete(key);
+  if (!row) return false;
+  if (row.resetAt <= now) {
+    await db.delete(loginAttempts).where(eq(loginAttempts.email, email));
     return false;
   }
-  return entry.count >= MAX_ATTEMPTS;
+
+  return row.attempts >= MAX_ATTEMPTS;
 }
 
-export function recordFailedLogin(key: string): void {
-  const now = Date.now();
-  pruneExpired(now);
-  const existing = attempts.get(key);
-  if (!existing || existing.resetAt <= now) {
-    attempts.set(key, { count: 1, resetAt: now + WINDOW_MS });
-    return;
-  }
-  existing.count += 1;
+export async function recordFailedLogin(email: string): Promise<void> {
+  const now = new Date();
+  const nextResetAt = new Date(now.getTime() + WINDOW_MS);
+
+  await db
+    .insert(loginAttempts)
+    .values({
+      email,
+      attempts: 1,
+      resetAt: nextResetAt,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: loginAttempts.email,
+      set: {
+        attempts: sql`CASE WHEN ${loginAttempts.resetAt} <= ${now} THEN 1 ELSE ${loginAttempts.attempts} + 1 END`,
+        resetAt: sql`CASE WHEN ${loginAttempts.resetAt} <= ${now} THEN ${nextResetAt} ELSE ${loginAttempts.resetAt} END`,
+        updatedAt: now,
+      },
+    });
 }
 
-export function clearLoginAttempts(key: string): void {
-  attempts.delete(key);
+export async function clearLoginAttempts(email: string): Promise<void> {
+  await db.delete(loginAttempts).where(eq(loginAttempts.email, email));
 }
-

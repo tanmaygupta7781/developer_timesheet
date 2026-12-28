@@ -66,6 +66,7 @@ export function MemberFormDialog({
           body: JSON.stringify({
             roles,
             approverMembershipId: approverId || null,
+            expectedVersion: editingMember.version,
           }),
         });
         toast.success("Member updated.");
