@@ -63,6 +63,12 @@ interface ProjectOptions {
   projects: TrackingProject[];
 }
 
+interface ProjectsResponse {
+  timeZone: string;
+  weekStart: number;
+  trackingProjects: TrackingProject[];
+}
+
 interface TimerResponse {
   timer: ActiveTimer | null;
   serverNow: string;
@@ -104,6 +110,7 @@ export function TimerClient({ slug }: { slug: string }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [manualError, setManualError] = useState("");
   const [notice, setNotice] = useState("");
   const zoneRef = useRef("UTC");
   const todayRef = useRef("");
@@ -147,10 +154,15 @@ export function TimerClient({ slug }: { slug: string }) {
     let mounted = true;
     const initialize = async () => {
       try {
-        const projectOptions = await apiFetch<ProjectOptions>(
+        const response = await apiFetch<ProjectsResponse>(
           `/api/w/${encodeURIComponent(slug)}/projects`
         );
         if (!mounted) return;
+        const projectOptions: ProjectOptions = {
+          timeZone: response.timeZone,
+          weekStart: response.weekStart,
+          projects: response.trackingProjects,
+        };
         zoneRef.current = projectOptions.timeZone;
         todayRef.current = todayInTimeZone(projectOptions.timeZone);
         setOptions(projectOptions);
@@ -198,18 +210,27 @@ export function TimerClient({ slug }: { slug: string }) {
 
   async function runAction(
     action: () => Promise<unknown>,
-    successMessage?: string
+    successMessage?: string,
+    onFailure: (message: string) => void = setError
   ): Promise<boolean> {
     setBusy(true);
-    setError("");
+    onFailure("");
     setNotice("");
     try {
       await action();
       if (successMessage) setNotice(successMessage);
-      await refreshTimerAndEntries();
+      try {
+        await refreshTimerAndEntries();
+      } catch (cause) {
+        setError(
+          `Saved successfully, but the timer could not refresh: ${
+            cause instanceof Error ? cause.message : "Please refresh the page."
+          }`
+        );
+      }
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The request failed.");
+      onFailure(cause instanceof Error ? cause.message : "The request failed.");
       return false;
     } finally {
       setBusy(false);
@@ -279,8 +300,9 @@ export function TimerClient({ slug }: { slug: string }) {
 
   function createEntry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setManualError("");
     if (!options || !manualProjectId) {
-      setError("Select a project for this entry.");
+      setManualError("Select a project for this entry.");
       return;
     }
     let startAt: string;
@@ -289,7 +311,7 @@ export function TimerClient({ slug }: { slug: string }) {
       startAt = localTimeToIso(manualDate, manualStart, timeZone);
       endAt = localTimeToIso(manualDate, manualEnd, timeZone);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Enter a valid local time.");
+      setManualError(cause instanceof Error ? cause.message : "Enter a valid local time.");
       return;
     }
     void runAction(
@@ -305,9 +327,13 @@ export function TimerClient({ slug }: { slug: string }) {
             timeZone,
           }),
         }),
-      "Manual time entry added."
+        "Manual time entry added.",
+        setManualError
     ).then((succeeded) => {
-        if (succeeded) setManualOpen(false);
+          if (succeeded) {
+            setManualOpen(false);
+            setManualError("");
+          }
     });
   }
 
@@ -394,6 +420,7 @@ export function TimerClient({ slug }: { slug: string }) {
           )}
           <Button
             variant="outline"
+            nativeButton={false}
             render={
               <Link
                 href={`/w/${slug}/timesheet/${getWeekStartForDate(today || todayInTimeZone(timeZone), options?.weekStart ?? 1)}`}
@@ -582,6 +609,8 @@ export function TimerClient({ slug }: { slug: string }) {
               onClick={() => {
                 setManualDate(today);
                 setManualProjectId(projectId || options?.projects[0]?.id || "");
+                setManualError("");
+                setError("");
                 setManualOpen(true);
               }}
             >
@@ -630,6 +659,7 @@ export function TimerClient({ slug }: { slug: string }) {
                     <Button
                       variant="outline"
                       size="sm"
+                      nativeButton={false}
                       render={
                         <Link href={`/w/${slug}/timesheet/${getWeekStartForDate(entry.localDate, options?.weekStart ?? 1)}`} />
                       }
@@ -682,7 +712,13 @@ export function TimerClient({ slug }: { slug: string }) {
         </CardContent>
       </Card>
 
-      <Dialog open={manualOpen} onOpenChange={setManualOpen}>
+      <Dialog
+        open={manualOpen}
+        onOpenChange={(open) => {
+          setManualOpen(open);
+          if (!open) setManualError("");
+        }}
+      >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>Add manual entry</DialogTitle>
@@ -690,6 +726,15 @@ export function TimerClient({ slug }: { slug: string }) {
               Enter the local date and times for this work. Times are saved using your profile time zone.
             </DialogDescription>
           </DialogHeader>
+          {manualError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+            >
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <p>{manualError}</p>
+            </div>
+          )}
           <form className="space-y-4" onSubmit={createEntry}>
             <div className="space-y-2">
               <Label htmlFor="manual-date">Date</Label>

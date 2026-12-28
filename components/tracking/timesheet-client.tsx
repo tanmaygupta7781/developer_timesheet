@@ -53,7 +53,6 @@ interface ApprovalEvent {
   actorUserId: string;
   comment: string | null;
   totalSeconds: number;
-  billableSeconds: number;
   createdAt: string;
 }
 
@@ -86,7 +85,6 @@ interface WeeklyData {
   totals: {
     secondsByDate: Record<string, number>;
     totalSeconds: number;
-    billableSeconds: number;
   };
   approvalHistory: ApprovalEvent[];
 }
@@ -116,7 +114,6 @@ export function TimesheetClient({
   const [timeZone, setTimeZone] = useState("UTC");
   const [editingEntry, setEditingEntry] = useState<string | null>(null);
   const [editDescription, setEditDescription] = useState("");
-  const [editBillable, setEditBillable] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -231,7 +228,6 @@ export function TimesheetClient({
             expectedVersion: entry.version,
             changes: {
               description: editDescription,
-              billable: editBillable,
             },
           }),
         }),
@@ -302,6 +298,7 @@ export function TimesheetClient({
             variant="outline"
             size="sm"
             aria-label="Previous week"
+            nativeButton={false}
             render={<Link href={`/w/${slug}/timesheet/${shiftWeek(weekStart, -7)}`} />}
           >
             <ArrowLeft aria-hidden="true" />
@@ -311,6 +308,7 @@ export function TimesheetClient({
             variant="outline"
             size="sm"
             aria-label="Next week"
+            nativeButton={false}
             render={<Link href={`/w/${slug}/timesheet/${shiftWeek(weekStart, 7)}`} />}
           >
             Next
@@ -319,6 +317,7 @@ export function TimesheetClient({
           <Button
             variant="outline"
             size="sm"
+            nativeButton={false}
             render={<Link href={`/w/${slug}/timer`} />}
           >
             <Timer aria-hidden="true" />
@@ -342,7 +341,7 @@ export function TimesheetClient({
 
       {data && (
         <>
-          <section className="grid gap-4 sm:grid-cols-3" aria-label="Weekly totals">
+          <section className="grid gap-4 sm:grid-cols-2" aria-label="Weekly summary">
             <Card>
               <CardContent className="flex items-center justify-between gap-4 pt-4">
                 <div>
@@ -351,17 +350,6 @@ export function TimesheetClient({
                 </div>
                 <span className="rounded-lg bg-primary/10 p-3 text-primary">
                   <Clock3 className="size-5" aria-hidden="true" />
-                </span>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="flex items-center justify-between gap-4 pt-4">
-                <div>
-                  <p className="text-sm text-muted-foreground">Billable time</p>
-                  <p className="mt-1 text-2xl font-semibold tabular-nums">{formatDuration(data.totals.billableSeconds)}</p>
-                </div>
-                <span className="rounded-lg bg-muted p-3 text-muted-foreground">
-                  <Check className="size-5" aria-hidden="true" />
                 </span>
               </CardContent>
             </Card>
@@ -534,7 +522,6 @@ export function TimesheetClient({
                               <p className="text-sm text-muted-foreground">{entry.description || "No description"}</p>
                               <p className="mt-2 text-xs text-muted-foreground">
                                 {formatTime(entry.startAt, timeZone)}–{formatTime(entry.endAt, timeZone)} · {formatDuration(entry.durationSeconds)}
-                                {entry.billable ? " · Billable" : ""}
                               </p>
                             </div>
                             {(data.timesheet.status === "open" || data.timesheet.status === "rejected") && (
@@ -545,7 +532,6 @@ export function TimesheetClient({
                                   onClick={() => {
                                     setEditingEntry(editingEntry === entry.id ? null : entry.id);
                                     setEditDescription(entry.description);
-                                    setEditBillable(entry.billable);
                                   }}
                                 >
                                   <Pencil aria-hidden="true" />
@@ -569,15 +555,11 @@ export function TimesheetClient({
                             </div>
                           )}
                           {editingEntry === entry.id && (
-                            <div className="grid gap-3 rounded-lg bg-muted/40 p-3 md:grid-cols-[1fr_auto_auto] md:items-end">
+                            <div className="grid gap-3 rounded-lg bg-muted/40 p-3 md:grid-cols-[1fr_auto] md:items-end">
                               <div className="space-y-2">
                                 <Label htmlFor={`description-${entry.id}`}>Description</Label>
                                 <Input id={`description-${entry.id}`} value={editDescription} onChange={(event) => setEditDescription(event.target.value)} />
                               </div>
-                              <Label className="min-h-8">
-                                <input className="size-4 accent-primary" type="checkbox" checked={editBillable} onChange={(event) => setEditBillable(event.target.checked)} />
-                                Billable
-                              </Label>
                               <Button disabled={busy} onClick={() => updateEntry(entry)}>Save changes</Button>
                             </div>
                           )}

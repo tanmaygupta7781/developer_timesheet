@@ -112,7 +112,7 @@ export const openApiSpec = {
     "/api/w/{slug}/projects": {
       get: {
         tags: ["Projects"],
-        summary: "List active projects and tasks for tracking",
+        summary: "List workspace projects and active tracking options",
         parameters: [{ $ref: "#/components/parameters/Slug" }],
         responses: { "200": successResponse, "403": errorResponse },
       },
