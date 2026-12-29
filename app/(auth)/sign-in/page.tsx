@@ -2,11 +2,18 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { SignInForm } from "@/components/auth/sign-in-form";
 import { DEFAULT_WORKSPACE_SLUG } from "@/lib/constants";
-import { auth } from "@/server/auth";
+import { requireMembership } from "@/server/auth";
 
 export default async function SignInPage() {
-  const session = await auth();
-  if (session?.user?.id) {
+  let isActiveMember = false;
+  try {
+    await requireMembership(DEFAULT_WORKSPACE_SLUG);
+    isActiveMember = true;
+  } catch {
+    isActiveMember = false;
+  }
+
+  if (isActiveMember) {
     redirect(`/w/${DEFAULT_WORKSPACE_SLUG}/timer`);
   }
 
