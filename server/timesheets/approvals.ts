@@ -12,9 +12,9 @@ import {
   users,
 } from "@/db/schema";
 import { canApproveTimesheets } from "@/lib/permissions";
-import { isWeekend } from "@/lib/time";
 import type { WorkspaceContext } from "@/server/auth";
 import { AppError } from "@/server/shared/errors";
+import { stopTimer } from "@/server/tracking/service";
 import {
   addDaysIso,
   type ActiveTimerBannerData,
@@ -55,28 +55,6 @@ async function countActiveAdmins(
       )
     );
   return res?.value ?? 0;
-}
-
-function getLocalDateInTimeZone(date: Date, timeZone: string): string {
-  try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(date);
-  } catch {
-    return date.toISOString().slice(0, 10);
-  }
-}
-
-function getMondayOfIsoDate(isoDate: string): string {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  const dt = new Date(Date.UTC(y || 1970, (m || 1) - 1, d || 1));
-  const day = dt.getUTCDay(); // 0 = Sun ... 6 = Sat
-  const diff = day === 0 ? -6 : 1 - day;
-  dt.setUTCDate(dt.getUTCDate() + diff);
-  return dt.toISOString().slice(0, 10);
 }
 
 /**
@@ -913,100 +891,5 @@ export async function stopActiveTimerFromBanner(
   ctx: WorkspaceContext,
   expectedVersion: number
 ): Promise<void> {
-  await db.transaction(async (tx) => {
-    const [timer] = await tx
-      .select()
-      .from(activeTimers)
-      .where(
-        and(
-          eq(activeTimers.userId, ctx.userId),
-          eq(activeTimers.workspaceId, ctx.workspaceId)
-        )
-      )
-      .limit(1);
-
-    if (!timer) {
-      throw new AppError("TIMER_NOT_RUNNING", 404, "No running timer found.");
-    }
-
-    if (timer.version !== expectedVersion) {
-      throw new AppError(
-        "VERSION_CONFLICT",
-        409,
-        "Your timer was updated in another tab. Please refresh."
-      );
-    }
-
-    const now = new Date();
-    const rawElapsed = Math.floor((now.getTime() - timer.startedAt.getTime()) / 1000);
-    const durationSeconds = Math.max(1, Math.min(86400, rawElapsed));
-    const endAt = new Date(timer.startedAt.getTime() + durationSeconds * 1000);
-    const startLocalDate = getLocalDateInTimeZone(timer.startedAt, timer.timeZone);
-    const endLocalDate = getLocalDateInTimeZone(endAt, timer.timeZone);
-    const weekStart = getMondayOfIsoDate(startLocalDate);
-
-    await tx
-      .insert(timesheets)
-      .values({
-        workspaceId: ctx.workspaceId,
-        userId: ctx.userId,
-        weekStart,
-        status: "open",
-      })
-      .onConflictDoNothing({
-        target: [timesheets.workspaceId, timesheets.userId, timesheets.weekStart],
-      });
-
-    const [ts] = await tx
-      .select({ id: timesheets.id, status: timesheets.status })
-      .from(timesheets)
-      .where(
-        and(
-          eq(timesheets.workspaceId, ctx.workspaceId),
-          eq(timesheets.userId, ctx.userId),
-          eq(timesheets.weekStart, weekStart)
-        )
-      )
-      .limit(1);
-
-    if (!ts) {
-      throw new AppError("INTERNAL", 500, "Could not resolve timesheet for timer.");
-    }
-
-    const needsReview =
-      startLocalDate !== endLocalDate ||
-      isWeekend(startLocalDate) ||
-      rawElapsed >= 86400 ||
-      ts.status === "submitted" ||
-      ts.status === "approved";
-
-    await tx.insert(timeEntries).values({
-      workspaceId: ctx.workspaceId,
-      userId: ctx.userId,
-      projectId: timer.projectId,
-      taskId: timer.taskId,
-      timesheetId: ts.id,
-      description: timer.description,
-      startAt: timer.startedAt,
-      endAt,
-      durationSeconds,
-      localDate: startLocalDate,
-      timeZone: timer.timeZone,
-      billable: timer.billable,
-      source: "timer",
-      autoStopped: rawElapsed > 86400,
-      needsReview,
-      createdBy: ctx.userId,
-    });
-
-    await tx
-      .delete(activeTimers)
-      .where(
-        and(
-          eq(activeTimers.userId, ctx.userId),
-          eq(activeTimers.workspaceId, ctx.workspaceId),
-          eq(activeTimers.version, expectedVersion)
-        )
-      );
-  });
+  await stopTimer(ctx, { expectedVersion });
 }

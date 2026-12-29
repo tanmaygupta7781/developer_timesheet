@@ -109,6 +109,7 @@ export function ReportsView({
     projectId: filters.projectId,
     userId: filters.userId,
     billable: filters.billable,
+    status: filters.status,
   });
 
   const currentRangeLabel = formatDateRangeLabel(filters.from, filters.to);
