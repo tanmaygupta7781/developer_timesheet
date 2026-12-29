@@ -2,8 +2,8 @@
 
 **Review Date:** 2026-12-29  
 **Role:** Senior Software Architect & Technical Lead  
-**Codebase State:** Commit `0e9a930` (includes PR #1–#4: Auth, Members & Holidays, Projects & Tasks, Live Timer & My Week, Approvals, Reports & CSV Export, Swagger/OpenAPI)  
-**Scope:** Strictly read-only validation of POC deployment readiness and future product scalability. No repository files were modified.
+**Codebase State:** Commit `0e9a930` (includes PR #1–#4) · **Updated for PR #5 (`0f3062a`)**  
+**Scope:** Strictly read-only validation of POC deployment readiness and future product scalability. No application source files were modified.
 
 ---
 
@@ -180,7 +180,7 @@ developer_timesheet/
 - **Multi-Tenancy Readiness:** Every table carries `workspace_id` with composite FKs. **Minor gaps:**
   - `server/auth/index.ts` `authorize()` hardcodes `DEFAULT_WORKSPACE_SLUG`.
   - `getActiveTimer` queries by `userId` without `workspaceId` (fine for single-workspace PK design, just note for multi-workspace UX).
-  - `server/tracking/service.ts` `stopActiveTimerFromBanner` in `approvals.ts` bypasses workspace `weekStart`, `maxTimerHours`, holidays/overrides, overlap checks, and daily 24h limit.
+  - ✅ **Fixed in PR #5 (`0f3062a`):** `stopActiveTimerFromBanner()` in `server/timesheets/approvals.ts` now delegates directly to `stopTimer()` in `server/tracking/service.ts` (advisory lock, `maxTimerHours`, `weekStart`, holidays/overrides, overlap checks, and 24h daily limit all enforced consistently).
 - **CSV Export Security:** `app/api/reports/export/route.ts` properly implements role-scoped SQL, Excel formula-injection neutralization (`sanitizeCsvCell` prefixes `= + - @ \t \r` with `'`), UTF-8 BOM, `Cache-Control: no-store`, and `X-Content-Type-Options: nosniff`.
 - **Scaling Note:** `getReportExportRows()` loads all matching rows in memory with no cap/streaming (safe for POC, add row cap/streaming before enterprise scale).
 
@@ -240,8 +240,8 @@ developer_timesheet/
 | :--- | :---: | :--- | :--- | :--- | :--- | :---: |
 | **A-1** | **Critical** | Deployment DB (`db/migrations/0002_panoramic_drax.sql`) | `login_attempts` table required on every sign-in | **Confirmed deployment blocker:** without `pnpm run db:migrate`, every sign-in fails with `500` | Run `pnpm run db:migrate` on the target DB before serving traffic; verify `/api/health` returns `200` + `"database": "connected"` | Low |
 | **A-2** | **Critical** | Build pipeline | `next build` not completed in this sandbox (`os error 5` junction issue) | **Unverified risk:** runtime/bundling issues (e.g., `swagger-ui-react` CSS) must be caught before sharing POC URL | Run `pnpm run build` cleanly in local terminal or CI and verify zero build errors | Low |
-| **A-3** | **High** | [server/timesheets/approvals.ts](./server/timesheets/approvals.ts#L909-L1012) | `stopActiveTimerFromBanner()` re-implements timer stop separately from `tracking/service.ts` | **Confirmed bug/integrity risk:** bypasses advisory lock, `maxTimerHours`, `weekStart`, holiday/override checks, overlap flagging, and daily 24h limit — demoing "Stop" from Approvals/Reports banner can produce inconsistent entries | Replace body of `stopActiveTimerFromBanner()` by delegating directly to `stopTimer()` in `server/tracking/service.ts` | Low |
-| **A-4** | **Medium** | [components/reports/reports-view.tsx](./components/reports/reports-view.tsx#L106-L114) | `exportQuery` omits `status: filters.status` | **Confirmed minor bug:** if URL includes `?status=approved`, clicking Download CSV exports all statuses instead of matching screen totals | Add `status: filters.status` to `exportQuery` | Low |
+| **A-3** | **High** | [server/timesheets/approvals.ts](./server/timesheets/approvals.ts) | `stopActiveTimerFromBanner()` now delegates directly to `stopTimer(ctx, { expectedVersion })` in `server/tracking/service.ts` | **✅ Fixed in PR #5 (`0f3062a`).** Removed 119 lines of duplicated/divergent stop logic plus unused `getLocalDateInTimeZone`, `getMondayOfIsoDate`, and `isWeekend` imports. | Merge PR #5 before deploy. | Low |
+| **A-4** | **Medium** | [components/reports/reports-view.tsx](./components/reports/reports-view.tsx#L106-L114) | `exportQuery` now includes `status: filters.status` | **✅ Fixed in PR #5 (`0f3062a`).** URL `?status=` filters now stay aligned with CSV exports (`buildReportQueryString` already omits `"all"`). | Merge PR #5 before deploy. | Low |
 | **A-5** | **Medium** | Production env & `/api-docs` | `/api-docs` & `/api/openapi` accessible to any signed-in active member | Verify intended POC audience; ensure `AUTH_SECRET`, pooled `DATABASE_URL`, and unpooled `DATABASE_URL_UNPOOLED` are set, and do **not** run `db:seed` in production | Confirm env vars; optionally restrict `/api-docs` to `admin` if not meant for demo users | Low |
 
 ### Category B — Recommended Before Actual Product Development
@@ -333,15 +333,15 @@ developer_timesheet/
 
 1. Run `pnpm run db:migrate` on the deployed DB so `login_attempts` exists (**A-1**).
 2. Run `pnpm run build` cleanly in local/CI (**A-2**).
-3. Fix `stopActiveTimerFromBanner()` to delegate to `stopTimer()` in `server/tracking/service.ts` (**A-3**).
-4. Pass `status: filters.status` into `exportQuery` in `components/reports/reports-view.tsx` (**A-4**).
+3. ✅ **Fixed in PR #5 (`0f3062a`):** `stopActiveTimerFromBanner()` now delegates to `stopTimer()` in `server/tracking/service.ts` (**A-3**).
+4. ✅ **Fixed in PR #5 (`0f3062a`):** `status: filters.status` is now passed into `exportQuery` in `components/reports/reports-view.tsx` (**A-4**).
 5. Confirm production env vars (`DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `AUTH_SECRET`), skip `db:seed`, smoke-test `/api/health` + core user flows, and confirm `/api-docs` audience (**A-5**).
 
 ---
 
 ## 15. Future Improvement Roadmap
 
-- **Before POC Demo (1–2 hours):** Complete Category A (`A-1` to `A-5`).
+- **Before POC Demo:** Merge **PR #5** (`A-3`, `A-4` done) and complete `A-1`, `A-2`, and `A-5`.
 - **Sprint 1 Post-Approval (Foundation Lock):** Remove dead `actions.ts` files and pick one transport (`B-1`), break `server/ → components/` imports (`B-2`), split `server/tracking/service.ts` (`B-4`), deduplicate `GET /projects` (`B-7`), add page-level `requireMembership` (`B-8`), harden `rate-limit.ts` & `expectedVersion` (`B-5`, `B-6`), pin `eslint@^9` (`B-9`), consolidate `lib/time/` helpers (`B-10`).
 - **Sprint 2+ (Scale & Hardening):** Add Vitest + Playwright + CI (`B-3`), standardize API routes/errors/OpenAPI (`B-11`, `C-3`), UI primitive cleanup (`C-1`, `C-2`), CSP/HSTS (`C-4`), export streaming/pagination (`C-5`), structured logging + Sentry (`C-7`).
 
@@ -354,4 +354,4 @@ developer_timesheet/
 **Why:**
 - **POC deployment readiness:** All core flows (Auth, Timer, My Week, Approvals, Reports, CSV Export, Projects/Tasks, Members/Holidays) are implemented end-to-end with zero TypeScript errors, zero ESLint errors, zero circular dependencies, zero exposed frontend secrets, zero hardcoded `localhost` URLs, proper error/not-found boundaries, and a live DB health endpoint.
 - **Future product readiness:** The PostgreSQL schema, composite multi-tenant foreign keys, advisory locks, optimistic concurrency design, `server-only` isolation, and modular monolith layout are **genuinely strong** — you can safely continue building the full product directly on this repository without a rewrite.
-- **Why not unconditional "GO":** Verify `db:migrate` (`0002_panoramic_drax.sql`) and `pnpm run build` before deploy (`A-1`, `A-2`), fix the small `stopActiveTimerFromBanner` logic divergence (`A-3`) and CSV `status` param (`A-4`), and plan **Category B** cleanup (`B-1`–`B-4`, especially dead Server Actions, `server/ → components/` imports, and automated tests) right after Product Owner sign-off.
+- **Remaining before sharing URL:** Merge **PR #5 (`0f3062a`)** (resolves `A-3` and `A-4`), run `pnpm run db:migrate` (`0002_panoramic_drax.sql`) and `pnpm run build` (`A-1`, `A-2`), and confirm env vars / `/api-docs` audience (`A-5`). Plan **Category B** cleanup (`B-1`–`B-4`) right after Product Owner sign-off.
