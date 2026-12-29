@@ -45,3 +45,72 @@ export function isWeekend(localDate: string): boolean {
   const day = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   return day === 0 || day === 6;
 }
+
+export function getWeekDates(weekStart: string): Array<{ date: string; label: string }> {
+  const start = new Date(`${weekStart}T00:00:00.000Z`);
+  if (!Number.isFinite(start.getTime()) || start.toISOString().slice(0, 10) !== weekStart) {
+    throw new RangeError("weekStart must be a valid YYYY-MM-DD date");
+  }
+
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(start);
+    date.setUTCDate(start.getUTCDate() + index);
+    const isoDate = date.toISOString().slice(0, 10);
+    const label = new Intl.DateTimeFormat("en-US", {
+      weekday: "short",
+      timeZone: "UTC",
+    }).format(date);
+    return { date: isoDate, label };
+  });
+}
+
+export function computeDurationSeconds(startAt: Date | string, endAt: Date | string): number {
+  const start = startAt instanceof Date ? startAt.getTime() : Date.parse(startAt);
+  const end = endAt instanceof Date ? endAt.getTime() : Date.parse(endAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) {
+    throw new RangeError("startAt and endAt must be valid timestamps");
+  }
+  return Math.floor((end - start) / 1000);
+}
+
+export function hasTimeOverlap(
+  aStart: Date | string,
+  aEnd: Date | string,
+  bStart: Date | string,
+  bEnd: Date | string
+): boolean {
+  const aStartMs = aStart instanceof Date ? aStart.getTime() : Date.parse(aStart);
+  const aEndMs = aEnd instanceof Date ? aEnd.getTime() : Date.parse(aEnd);
+  const bStartMs = bStart instanceof Date ? bStart.getTime() : Date.parse(bStart);
+  const bEndMs = bEnd instanceof Date ? bEnd.getTime() : Date.parse(bEnd);
+  if (![aStartMs, aEndMs, bStartMs, bEndMs].every(Number.isFinite)) {
+    throw new RangeError("Time overlap inputs must be valid timestamps");
+  }
+  return aStartMs < bEndMs && bStartMs < aEndMs;
+}
+
+export function getWeekStartForDate(localDate: string, weekStartIso: number): string {
+  const date = new Date(`${localDate}T00:00:00.000Z`);
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== localDate) {
+    throw new RangeError("localDate must be a valid YYYY-MM-DD date");
+  }
+  if (!Number.isInteger(weekStartIso) || weekStartIso < 1 || weekStartIso > 7) {
+    throw new RangeError("weekStartIso must be between 1 and 7");
+  }
+
+  const weekStartDay = weekStartIso % 7;
+  const daysSinceWeekStart = (date.getUTCDay() - weekStartDay + 7) % 7;
+  date.setUTCDate(date.getUTCDate() - daysSinceWeekStart);
+  return date.toISOString().slice(0, 10);
+}
+
+export function getLocalDateForTimeZone(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone,
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}

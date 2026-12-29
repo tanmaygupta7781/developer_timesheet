@@ -3,7 +3,7 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { apiJson } from "@/lib/api-client";
-import type { MemberRow } from "@/server/workspaces/service";
+import type { MemberRow } from "@/lib/types/members";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -42,7 +42,6 @@ export function ResetPasswordDialog({
         method: "PATCH",
         body: JSON.stringify({
           action: "resetPassword",
-          userId: member.userId,
           password,
         }),
       });

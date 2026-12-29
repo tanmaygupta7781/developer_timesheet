@@ -1,4 +1,4 @@
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { getWeekStartDate } from "@/lib/time";
 import {
@@ -6,6 +6,7 @@ import {
   requireMembership,
   type WorkspaceContext,
 } from "@/server/auth";
+import { AppError } from "@/server/shared/errors";
 
 export default async function WorkspaceLayout({
   children,
@@ -19,8 +20,16 @@ export default async function WorkspaceLayout({
   let ctx: WorkspaceContext;
   try {
     ctx = await requireMembership(slug);
-  } catch {
-    redirect(`/sign-in?callbackUrl=${encodeURIComponent(`/w/${slug}/timer`)}`);
+  } catch (err) {
+    if (err instanceof AppError) {
+      if (err.code === "UNAUTHENTICATED") {
+        redirect(`/sign-in?callbackUrl=${encodeURIComponent(`/w/${slug}/timer`)}`);
+      }
+      if (err.code === "FORBIDDEN") {
+        notFound();
+      }
+    }
+    throw err;
   }
 
   const pendingApprovalsCount = await getPendingApprovalsCount(ctx);

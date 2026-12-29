@@ -3,8 +3,7 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { Archive, ArchiveRestore, Pencil, Plus, X } from "lucide-react";
-import type { Task } from "@/db/schema";
-import type { ProjectWithTasks } from "@/server/catalog/service";
+import type { ProjectWithTasks, TaskDTO } from "@/lib/types/catalog";
 import { apiJson } from "@/lib/api-client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,7 +33,7 @@ export function TasksDrawer({
   const [editName, setEditName] = React.useState("");
   const [editRef, setEditRef] = React.useState("");
   const [isSaving, setIsSaving] = React.useState(false);
-  const [confirmTask, setConfirmTask] = React.useState<Task | null>(null);
+  const [confirmTask, setConfirmTask] = React.useState<TaskDTO | null>(null);
 
   if (!project) return null;
 
@@ -65,9 +64,14 @@ export function TasksDrawer({
   const handleSaveEdit = async (taskId: string) => {
     setIsSaving(true);
     try {
+      const targetTask = project.tasks.find((t) => t.id === taskId);
       await apiJson(`/api/w/${slug}/tasks/${taskId}`, {
         method: "PATCH",
-        body: JSON.stringify({ name: editName, externalRef: editRef }),
+        body: JSON.stringify({
+          name: editName,
+          externalRef: editRef,
+          expectedVersion: targetTask?.version,
+        }),
       });
       toast.success("Task updated.");
       setEditingId(null);
@@ -79,12 +83,15 @@ export function TasksDrawer({
     }
   }
 
-  const handleToggleArchive = async (task: Task) => {
+  const handleToggleArchive = async (task: TaskDTO) => {
     setIsSaving(true);
     try {
       await apiJson(`/api/w/${slug}/tasks/${task.id}`, {
         method: "PATCH",
-        body: JSON.stringify({ action: "toggleArchive" }),
+        body: JSON.stringify({
+          action: "toggleArchive",
+          expectedVersion: task.version,
+        }),
       });
       toast.success(task.archivedAt ? "Task restored." : "Task archived.");
       setConfirmTask(null);

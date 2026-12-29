@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { projects, tasks, type Project, type Task } from "@/db/schema";
 import { canManageProjects } from "@/lib/permissions";
@@ -10,6 +10,7 @@ import {
   updateTaskSchema,
 } from "@/lib/schemas";
 import type { WorkspaceContext } from "@/server/auth";
+import { getPgError, isUniqueViolation } from "@/server/shared/db-errors";
 import { AppError } from "@/server/shared/errors";
 
 export type ProjectWithTasks = Project & {
@@ -26,23 +27,6 @@ const assertCanManage = (ctx: WorkspaceContext) => {
   }
 }
 
-const getPgError = (
-  err: unknown
-): { code?: string; constraint?: string } | null => {
-  let current: unknown = err;
-  for (let i = 0; i < 4 && typeof current === "object" && current !== null; i++) {
-    const obj = current as { code?: unknown; constraint?: unknown; cause?: unknown };
-    if (typeof obj.code === "string") {
-      return {
-        code: obj.code,
-        constraint: typeof obj.constraint === "string" ? obj.constraint : undefined,
-      };
-    }
-    current = obj.cause;
-  }
-  return null;
-}
-
 const getDuplicateProjectMessage = (err: unknown): string | null => {
   const pgErr = getPgError(err);
   if (pgErr?.code !== "23505") return null;
@@ -53,11 +37,7 @@ const getDuplicateProjectMessage = (err: unknown): string | null => {
     return "An active project with this name already exists.";
   }
   return "A project with this name or code already exists.";
-}
-
-const isUniqueViolation = (err: unknown): boolean => {
-  return getPgError(err)?.code === "23505";
-}
+};
 
 /**
  * List all projects in the workspace along with their nested tasks.
@@ -158,7 +138,8 @@ export async function updateProject(
     );
   }
 
-  const { id, name, code, clientName, billableDefault } = parsed.data;
+  const { id, name, code, clientName, billableDefault, expectedVersion } =
+    parsed.data;
 
   const [existing] = await db
     .select({ archivedAt: projects.archivedAt })
@@ -185,13 +166,26 @@ export async function updateProject(
         code: code ? code.toUpperCase() : null,
         clientName: clientName || null,
         billableDefault,
+        version: sql`${projects.version} + 1`,
         updatedAt: new Date(),
       })
-      .where(and(eq(projects.id, id), eq(projects.workspaceId, ctx.workspaceId)))
+      .where(
+        and(
+          eq(projects.id, id),
+          eq(projects.workspaceId, ctx.workspaceId),
+          expectedVersion !== undefined
+            ? eq(projects.version, expectedVersion)
+            : undefined
+        )
+      )
       .returning();
 
     if (!updated) {
-      throw new AppError("NOT_FOUND", 404, "Project not found.");
+      throw new AppError(
+        "VERSION_CONFLICT",
+        409,
+        "This project was updated by someone else. Please refresh and try again."
+      );
     }
 
     return updated;
@@ -206,7 +200,8 @@ export async function updateProject(
 
 export async function toggleArchiveProject(
   ctx: WorkspaceContext,
-  projectId: string
+  projectId: string,
+  expectedVersion?: number
 ): Promise<Project> {
   assertCanManage(ctx);
 
@@ -227,12 +222,27 @@ export async function toggleArchiveProject(
       .update(projects)
       .set({
         archivedAt: existing.archivedAt ? null : new Date(),
+        version: sql`${projects.version} + 1`,
         updatedAt: new Date(),
       })
       .where(
-        and(eq(projects.id, projectId), eq(projects.workspaceId, ctx.workspaceId))
+        and(
+          eq(projects.id, projectId),
+          eq(projects.workspaceId, ctx.workspaceId),
+          expectedVersion !== undefined
+            ? eq(projects.version, expectedVersion)
+            : undefined
+        )
       )
       .returning();
+
+    if (!updated) {
+      throw new AppError(
+        "VERSION_CONFLICT",
+        409,
+        "This project was updated by someone else. Please refresh and try again."
+      );
+    }
 
     return updated;
   } catch (err) {
@@ -320,7 +330,7 @@ export async function updateTask(
     );
   }
 
-  const { id, name, externalRef } = parsed.data;
+  const { id, name, externalRef, expectedVersion } = parsed.data;
 
   try {
     const [updated] = await db
@@ -328,13 +338,26 @@ export async function updateTask(
       .set({
         name,
         externalRef: externalRef || null,
+        version: sql`${tasks.version} + 1`,
         updatedAt: new Date(),
       })
-      .where(and(eq(tasks.id, id), eq(tasks.workspaceId, ctx.workspaceId)))
+      .where(
+        and(
+          eq(tasks.id, id),
+          eq(tasks.workspaceId, ctx.workspaceId),
+          expectedVersion !== undefined
+            ? eq(tasks.version, expectedVersion)
+            : undefined
+        )
+      )
       .returning();
 
     if (!updated) {
-      throw new AppError("NOT_FOUND", 404, "Task not found.");
+      throw new AppError(
+        "VERSION_CONFLICT",
+        409,
+        "This task was updated by someone else. Please refresh and try again."
+      );
     }
 
     return updated;
@@ -352,7 +375,8 @@ export async function updateTask(
 
 export async function toggleArchiveTask(
   ctx: WorkspaceContext,
-  taskId: string
+  taskId: string,
+  expectedVersion?: number
 ): Promise<Task> {
   assertCanManage(ctx);
 
@@ -371,10 +395,27 @@ export async function toggleArchiveTask(
       .update(tasks)
       .set({
         archivedAt: existing.archivedAt ? null : new Date(),
+        version: sql`${tasks.version} + 1`,
         updatedAt: new Date(),
       })
-      .where(and(eq(tasks.id, taskId), eq(tasks.workspaceId, ctx.workspaceId)))
+      .where(
+        and(
+          eq(tasks.id, taskId),
+          eq(tasks.workspaceId, ctx.workspaceId),
+          expectedVersion !== undefined
+            ? eq(tasks.version, expectedVersion)
+            : undefined
+        )
+      )
       .returning();
+
+    if (!updated) {
+      throw new AppError(
+        "VERSION_CONFLICT",
+        409,
+        "This task was updated by someone else. Please refresh and try again."
+      );
+    }
 
     return updated;
   } catch (err) {
