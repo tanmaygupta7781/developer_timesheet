@@ -15,12 +15,18 @@ export default function WorkspaceNotFound() {
           <p className="text-xs text-muted-foreground">
             You do not have active access to this workspace, or it does not exist.
           </p>
-          <Link href="/">
-            <Button size="sm">Go to Default Workspace</Button>
-          </Link>
+          <div className="flex justify-center gap-2">
+            <Link href="/sign-in">
+              <Button size="sm">Sign in</Button>
+            </Link>
+            <Link href="/">
+              <Button variant="outline" size="sm">
+                Go to Default Workspace
+              </Button>
+            </Link>
+          </div>
         </CardContent>
       </Card>
     </div>
   );
 }
-
