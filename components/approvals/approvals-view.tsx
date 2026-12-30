@@ -98,7 +98,7 @@ export function ApprovalsView({
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] space-y-5 px-5 py-5 sm:px-6 lg:px-8 lg:py-6">
+    <div className="mx-auto w-full space-y-5 px-5 py-5 sm:px-6 lg:px-8 lg:py-6">
       {/* Live Running Timer Banner (shown when signed-in user has an active timer) */}
       {activeTimer && (
         <RunningTimerBanner
@@ -180,9 +180,9 @@ export function ApprovalsView({
 
       {/* Queue Table Card */}
       <div className="overflow-hidden rounded-xl border border-border bg-background shadow-[0_1px_2px_rgba(15,23,42,0.02)]">
-        <div className="overflow-x-auto">
+        <div key={activeTab} className=" max-h-[min(60vh,500px)] overflow-x-auto overflow-y-auto">
           <table className="w-full border-collapse text-sm">
-            <thead>
+            <thead className="sticky top-0 z-20 bg-white">
               <tr className="border-b border-border text-left">
                 <th className="px-5 py-3.5 font-medium text-muted-foreground">
                   Member
