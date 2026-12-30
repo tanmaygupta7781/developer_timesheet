@@ -1,10 +1,17 @@
 import { redirect } from "next/navigation";
 import { DEFAULT_WORKSPACE_SLUG } from "@/lib/constants";
-import { auth } from "@/server/auth";
+import { requireMembership } from "@/server/auth";
 
 export default async function HomePage() {
-  const session = await auth();
-  if (session?.user?.id) {
+  let isActiveMember = false;
+  try {
+    await requireMembership(DEFAULT_WORKSPACE_SLUG);
+    isActiveMember = true;
+  } catch {
+    isActiveMember = false;
+  }
+
+  if (isActiveMember) {
     redirect(`/w/${DEFAULT_WORKSPACE_SLUG}/timer`);
   }
   redirect("/sign-in");

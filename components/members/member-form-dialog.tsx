@@ -17,6 +17,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 interface MemberFormDialogProps {
   slug: string;
@@ -194,22 +201,42 @@ export function MemberFormDialog({
 
           <div className="space-y-1.5">
             <Label htmlFor="m-approver">Approver (Manager / Admin)</Label>
-            <select
-              id="m-approver"
-              value={approverId}
-              onChange={(e) => setApproverId(e.target.value)}
+            <Select
+              value={approverId || "__none__"}
+              onValueChange={(value) =>
+                setApproverId(value === "__none__" ? "" : (value ?? ""))
+              }
               disabled={isSaving}
-              className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
             >
-              <option value="">No specific approver (any admin)</option>
-              {approverCandidates
-                .filter((c) => c.membershipId !== editingMember?.membershipId)
-                .map((c) => (
-                  <option key={c.membershipId} value={c.membershipId}>
-                    {c.name} ({c.roles.filter((r) => r !== "member").join(", ")})
-                  </option>
-                ))}
-            </select>
+              <SelectTrigger id="m-approver" className="w-full">
+                <SelectValue placeholder="No specific approver (any admin)">
+                  {(value) => {
+                    if (!value || value === "__none__") {
+                      return "No specific approver (any admin)";
+                    }
+                    const found = approverCandidates.find(
+                      (c) => c.membershipId === value
+                    );
+                    if (!found) return "No specific approver (any admin)";
+                    return `${found.name} (${found.roles
+                      .filter((r) => r !== "member")
+                      .join(", ")})`;
+                  }}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">
+                  No specific approver (any admin)
+                </SelectItem>
+                {approverCandidates
+                  .filter((c) => c.membershipId !== editingMember?.membershipId)
+                  .map((c) => (
+                    <SelectItem key={c.membershipId} value={c.membershipId}>
+                      {c.name} ({c.roles.filter((r) => r !== "member").join(", ")})
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <DialogFooter>
