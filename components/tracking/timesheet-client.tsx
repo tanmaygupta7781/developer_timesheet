@@ -1,27 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { toast } from "sonner";
+import { useCallback, useMemo, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  CalendarDays,
-  Check,
-  Clock3,
   History,
   Pencil,
-  Send,
   Timer,
   Trash2,
   Undo2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -51,7 +48,7 @@ interface ApprovalEvent {
   action: string;
   fromStatus: TimesheetStatus;
   toStatus: TimesheetStatus;
-  actorUserId: string;
+  actorName: string;
   comment: string | null;
   totalSeconds: number;
   createdAt: string;
@@ -100,21 +97,63 @@ function formatWeekDate(date: string) {
   return formatDateDDMMYYYY(date);
 }
 
+function isLockedDay(day: WeeklyData["days"][number]) {
+  return (day.isWeekend || day.holidayName !== null) && !day.isUnlocked;
+}
+
+function formatWeekHeading(start: string, end: string) {
+  const startDate = new Date(`${start}T00:00:00.000Z`);
+  const endDate = new Date(`${end}T00:00:00.000Z`);
+  const monthDay = new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+  const year = new Intl.DateTimeFormat("en-US", {
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(endDate);
+  return `${monthDay.format(startDate)} – ${monthDay.format(endDate)}, ${year}`;
+}
+
+function formatApprovalAction(action: string) {
+  switch (action) {
+    case "submit":
+      return "Submitted";
+    case "withdraw":
+      return "Withdrawn";
+    case "approve":
+      return "Approved";
+    case "reject":
+      return "Rejected";
+    case "reopen":
+      return "Reopened";
+    case "auto_approve":
+      return "Auto-approved";
+    default:
+      return action.replaceAll("_", " ");
+  }
+}
+
 export function TimesheetClient({
   slug,
   weekStart,
+  initialData,
+  timeZone: initialTimeZone,
 }: {
   slug: string;
   weekStart: string;
+  initialData: WeeklyData;
+  timeZone: string;
 }) {
-  const [data, setData] = useState<WeeklyData | null>(null);
-  const [timeZone, setTimeZone] = useState("UTC");
+  const [data, setData] = useState<WeeklyData>(initialData);
+  const [timeZone] = useState(initialTimeZone);
   const [editingEntry, setEditingEntry] = useState<string | null>(null);
   const [editDescription, setEditDescription] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [selectedDate, setSelectedDate] = useState("");
+  const [confirmDeleteEntry, setConfirmDeleteEntry] = useState<TimeEntry | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
 
   const load = useCallback(async (signal?: AbortSignal) => {
     const result = await apiFetch<WeeklyData>(
@@ -123,36 +162,18 @@ export function TimesheetClient({
     );
     setData(result);
     setError("");
-    const timerOptions = await apiFetch<{ timeZone: string }>(
-      `/api/w/${encodeURIComponent(slug)}/projects`,
-      { signal }
-    );
-    setTimeZone(timerOptions.timeZone);
   }, [slug, weekStart]);
-
-  useEffect(() => {
-    let mounted = true;
-    const controller = new AbortController();
-    const request = window.setTimeout(() => {
-      void load(controller.signal)
-        .catch((cause: unknown) => {
-          if (mounted) setError(cause instanceof Error ? cause.message : "Could not load timesheet.");
-        })
-        .finally(() => {
-          if (mounted) setLoading(false);
-        });
-    }, 0);
-    return () => {
-      mounted = false;
-      window.clearTimeout(request);
-      controller.abort();
-    };
-  }, [load]);
 
   const dateRange = useMemo(() => {
     if (!data?.days.length) return weekStart;
-    return `${formatWeekDate(data.days[0].localDate)} – ${formatWeekDate(data.days[6].localDate)}`;
+    return formatWeekHeading(data.days[0].localDate, data.days[6].localDate);
   }, [data, weekStart]);
+  const selectedDay = data?.days.find((day) => day.localDate === selectedDate)
+    ?? data?.days.find((day) => day.totalSeconds > 0)
+    ?? data?.days[0];
+  const selectedDayEntries = selectedDay
+    ? data?.entries.filter((entry) => entry.localDate === selectedDay.localDate) ?? []
+    : [];
 
   async function runAction(
     action: () => Promise<unknown>,
@@ -160,14 +181,15 @@ export function TimesheetClient({
   ): Promise<boolean> {
     setBusy(true);
     setError("");
-    setNotice("");
     try {
       await action();
       await load();
-      if (successMessage) setNotice(successMessage);
+      if (successMessage) toast.success(successMessage);
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The request failed.");
+      const message = cause instanceof Error ? cause.message : "The request failed.";
+      setError(message);
+      toast.error(message);
       return false;
     } finally {
       setBusy(false);
@@ -235,13 +257,22 @@ export function TimesheetClient({
   }
 
   function deleteEntry(entry: TimeEntry) {
-    if (!window.confirm("Delete this entry?")) return;
-    void runAction(() =>
-      apiFetch(`/api/w/${encodeURIComponent(slug)}/time-entries/${entry.id}`, {
-        method: "DELETE",
-        body: JSON.stringify({ expectedVersion: entry.version }),
-      })
-    );
+    setConfirmDeleteEntry(entry);
+  }
+
+  function confirmDeleteSelectedEntry() {
+    if (!confirmDeleteEntry) return;
+    const target = confirmDeleteEntry;
+    void runAction(
+      () =>
+        apiFetch(`/api/w/${encodeURIComponent(slug)}/time-entries/${target.id}`, {
+          method: "DELETE",
+          body: JSON.stringify({ expectedVersion: target.version }),
+        }),
+      "Entry deleted."
+    ).then((succeeded) => {
+      if (succeeded) setConfirmDeleteEntry(null);
+    });
   }
 
   function acknowledgeOverlap(entry: TimeEntry) {
@@ -260,67 +291,63 @@ export function TimesheetClient({
     );
   }
 
-  if (loading || (data && data.timesheet.weekStart !== weekStart)) {
-    return (
-      <main className="mx-auto max-w-7xl space-y-6 p-4 md:p-8">
-        <div className="space-y-2">
-          <div className="h-4 w-28 animate-pulse rounded bg-muted" />
-          <div className="h-8 w-52 animate-pulse rounded bg-muted" />
-        </div>
-        <Card>
-          <CardContent className="space-y-4 pt-4">
-            <div className="h-5 w-40 animate-pulse rounded bg-muted" />
-            <div className="h-24 animate-pulse rounded-lg bg-muted" />
-          </CardContent>
-        </Card>
-      </main>
-    );
-  }
-
   return (
-    <main className="mx-auto max-w-7xl space-y-6 p-4 md:p-8">
-      <header className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-        <div className="space-y-2">
-          <Badge variant="outline" className="gap-1.5 font-normal">
-            <CalendarDays aria-hidden="true" />
-            {slug}
-          </Badge>
-          <div>
-            <h1 className="text-3xl font-semibold tracking-tight">My timesheet</h1>
-            <p className="mt-1 text-sm text-muted-foreground">{dateRange}</p>
-          </div>
+    <main className="w-full min-w-0 space-y-4 p-4 md:px-8 md:py-5">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight">My Week</h1>
+          <nav aria-label="Timesheet navigation" className="flex items-center rounded-lg border bg-card">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Previous week"
+              nativeButton={false}
+              render={<Link href={`/w/${slug}/timesheet/${shiftWeek(weekStart, -7)}`} />}
+            >
+              <ArrowLeft aria-hidden="true" />
+            </Button>
+            <span className="border-x px-3 py-2 text-sm font-medium">{dateRange}</span>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Next week"
+              nativeButton={false}
+              render={<Link href={`/w/${slug}/timesheet/${shiftWeek(weekStart, 7)}`} />}
+            >
+              <ArrowRight aria-hidden="true" />
+            </Button>
+          </nav>
+          {data && (
+            <Badge
+              variant={data.timesheet.status === "rejected" ? "destructive" : "secondary"}
+              className="capitalize"
+            >
+              {data.timesheet.status}
+            </Badge>
+          )}
         </div>
-        <nav aria-label="Timesheet navigation" className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
-            size="sm"
-            aria-label="Previous week"
-            nativeButton={false}
-            render={<Link href={`/w/${slug}/timesheet/${shiftWeek(weekStart, -7)}`} />}
-          >
-            <ArrowLeft aria-hidden="true" />
-            Previous
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            aria-label="Next week"
-            nativeButton={false}
-            render={<Link href={`/w/${slug}/timesheet/${shiftWeek(weekStart, 7)}`} />}
-          >
-            Next
-            <ArrowRight aria-hidden="true" />
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
             nativeButton={false}
             render={<Link href={`/w/${slug}/timer`} />}
           >
             <Timer aria-hidden="true" />
             Timer
           </Button>
-        </nav>
+          {data?.timesheet.status === "open" || data?.timesheet.status === "rejected" ? (
+            <form onSubmit={submit}>
+              <Button type="submit" disabled={busy}>
+                {data.timesheet.status === "rejected" ? "Resubmit Week" : "Submit Week"}
+              </Button>
+            </form>
+          ) : data?.timesheet.status === "submitted" ? (
+            <Button variant="outline" disabled={busy} onClick={withdraw}>
+              <Undo2 aria-hidden="true" />
+              Withdraw
+            </Button>
+          ) : null}
+        </div>
       </header>
 
       {error && (
@@ -329,139 +356,75 @@ export function TimesheetClient({
           <p>{error}</p>
         </div>
       )}
-      {notice && (
-        <div role="status" className="flex items-center gap-3 rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm">
-          <Check className="size-4 shrink-0 text-primary" aria-hidden="true" />
-          <p>{notice}</p>
+      {data?.timesheet.status === "rejected" && data.timesheet.decisionComment && (
+        <div role="status" className="flex items-start gap-2 rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <p>
+            <span className="font-semibold">Week rejected:</span>{" "}
+            {data.timesheet.decisionComment}
+          </p>
         </div>
       )}
 
       {data && (
         <>
-          <section className="grid gap-4 sm:grid-cols-2" aria-label="Weekly summary">
-            <Card>
-              <CardContent className="flex items-center justify-between gap-4 pt-4">
-                <div>
-                  <p className="text-sm text-muted-foreground">Total time</p>
-                  <p className="mt-1 text-2xl font-semibold tabular-nums">{formatDuration(data.totals.totalSeconds)}</p>
-                </div>
-                <span className="rounded-lg bg-primary/10 p-3 text-primary">
-                  <Clock3 className="size-5" aria-hidden="true" />
-                </span>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="flex items-center justify-between gap-4 pt-4">
-                <div>
-                  <p className="text-sm text-muted-foreground">Timesheet status</p>
-                  <Badge
-                    className="mt-2 capitalize"
-                    variant={
-                      data.timesheet.status === "rejected"
-                        ? "destructive"
-                        : data.timesheet.status === "open"
-                          ? "outline"
-                          : "secondary"
-                    }
-                  >
-                    {data.timesheet.status}
-                  </Badge>
-                </div>
-                {data.timesheet.status === "submitted" || data.timesheet.status === "approved" ? (
-                  <Check className="size-5 text-primary" aria-hidden="true" />
-                ) : (
-                  <CalendarDays className="size-5 text-muted-foreground" aria-hidden="true" />
-                )}
-              </CardContent>
-            </Card>
-          </section>
-
-          {(data.timesheet.status === "open" ||
-            data.timesheet.status === "rejected" ||
-            data.timesheet.status === "submitted") && (
-            <Card>
-              <CardContent className="flex flex-col justify-between gap-4 pt-4 sm:flex-row sm:items-center">
-                <div>
-                  <p className="font-medium">
-                    {data.timesheet.status === "submitted"
-                      ? "This timesheet is awaiting approval."
-                      : data.timesheet.status === "rejected"
-                        ? "Review the requested changes before resubmitting."
-                        : "Your week is ready to submit when your entries are complete."}
-                  </p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {formatDuration(data.totals.totalSeconds)} recorded across {data.days.length} days
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  {(data.timesheet.status === "open" || data.timesheet.status === "rejected") && (
-                    <form onSubmit={submit}>
-                      <Button type="submit" disabled={busy}>
-                        <Send aria-hidden="true" />
-                        {data.timesheet.status === "rejected" ? "Resubmit week" : "Submit week"}
-                      </Button>
-                    </form>
-                  )}
-                  {data.timesheet.status === "submitted" && (
-                    <Button variant="outline" disabled={busy} onClick={withdraw}>
-                      <Undo2 aria-hidden="true" />
-                      Withdraw submission
-                    </Button>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-          )}
-
-          {data.timesheet.status === "rejected" && data.timesheet.decisionComment && (
-            <Card className="border-destructive/30">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-destructive">
-                  <AlertTriangle className="size-4" aria-hidden="true" />
-                  Changes requested
-                </CardTitle>
-                <CardDescription>Review the approver&apos;s feedback before resubmitting.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <p className="whitespace-pre-wrap text-sm">{data.timesheet.decisionComment}</p>
-              </CardContent>
-            </Card>
-          )}
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Weekly summary</CardTitle>
-              <CardDescription>Project totals by day. All values are calculated from entry seconds.</CardDescription>
+          <Card className="!pt-0 !pb-0 max-h-[20rem] gap-0 overflow-hidden">
+            <CardHeader className="flex shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-b py-2">
+              <CardTitle className="text-base">Weekly Summary (Read-Only Totals)</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                Sat/Sun &amp; Holidays locked by default unless unlocked by Admin
+              </p>
             </CardHeader>
-            <CardContent className="pt-0">
+            <CardContent className="max-h-[16.25rem] overflow-auto p-0 [&>div]:!overflow-visible">
               <Table>
                 <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="min-w-36">Project / task</TableHead>
+                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                    <TableHead className="sticky top-0 z-30 min-w-44 bg-muted pl-4 align-middle">Project / Task</TableHead>
                     {data.days.map((day) => (
-                      <TableHead key={day.localDate} className="text-right">
-                        <span>{day.label}</span>
-                        <span className="mt-1 block font-normal text-muted-foreground">
-                          {formatDateDDMMYYYY(day.localDate).slice(0, 5)}
-                        </span>
+                      <TableHead key={day.localDate} className="sticky top-0 z-30 min-w-24 bg-muted p-1 text-center align-middle">
+                        <button
+                          type="button"
+                          className="relative flex h-14 w-full cursor-pointer items-center justify-center rounded-md px-1 transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                          aria-pressed={(selectedDay?.localDate ?? "") === day.localDate}
+                          onClick={() => setSelectedDate(day.localDate)}
+                        >
+                          <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap leading-4">
+                            {day.label} {Number(day.localDate.slice(-2))}
+                          </span>
+                          <span className="absolute inset-x-0 bottom-0 flex h-5 items-center justify-center gap-1">
+                            {day.holidayName && (
+                              <Badge variant="outline" className="h-5 border-amber-500/30 px-2 text-[0.625rem] text-amber-700">
+                                {day.holidayName}
+                              </Badge>
+                            )}
+                            {day.isWeekend && (
+                              <Badge variant="outline" className="h-5 px-2 text-[0.625rem]">
+                                Weekend
+                              </Badge>
+                            )}
+                          </span>
+                        </button>
                       </TableHead>
                     ))}
-                    <TableHead className="text-right">Total</TableHead>
+                    <TableHead className="sticky top-0 z-30 min-w-20 bg-muted pr-4 text-right align-middle">Total</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {data.summary.map((row) => (
                     <TableRow key={`${row.projectId}:${row.taskId ?? ""}`}>
-                      <TableCell className="font-medium">
+                      <TableCell className="py-1.5 pl-4 font-mono text-xs font-semibold">
                         {row.projectName}
                         {row.taskName && <span className="block font-normal text-muted-foreground">{row.taskName}</span>}
                       </TableCell>
                       {data.days.map((day) => (
-                        <TableCell key={day.localDate} className="text-right tabular-nums">
-                          {formatDuration(row.secondsByDate[day.localDate] ?? 0)}
+                        <TableCell
+                          key={day.localDate}
+                          className={`py-1.5 text-center font-mono text-xs tabular-nums ${day.isWeekend || day.holidayName ? "text-muted-foreground" : ""}`}
+                        >
+                          {isLockedDay(day) ? "--" : formatDuration(row.secondsByDate[day.localDate] ?? 0)}
                         </TableCell>
                       ))}
-                      <TableCell className="text-right font-medium tabular-nums">{formatDuration(row.rowTotalSeconds)}</TableCell>
+                      <TableCell className="py-1.5 pr-4 text-right font-mono text-xs font-semibold tabular-nums">{formatDuration(row.rowTotalSeconds)}</TableCell>
                     </TableRow>
                   ))}
                   {data.summary.length === 0 && (
@@ -473,138 +436,151 @@ export function TimesheetClient({
                   )}
                 </TableBody>
                 <TableFooter>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead>Daily total</TableHead>
+                  <TableRow className="bg-muted/40 font-semibold hover:bg-muted/40">
+                    <TableHead className="sticky bottom-0 z-20 bg-muted pl-4 font-mono">Daily Total</TableHead>
                     {data.days.map((day) => (
-                      <TableCell key={day.localDate} className="text-right tabular-nums">{formatDuration(day.totalSeconds)}</TableCell>
+                      <TableCell key={day.localDate} className="sticky bottom-0 z-20 bg-muted py-1.5 text-center font-mono text-xs tabular-nums">{isLockedDay(day) ? "--" : formatDuration(day.totalSeconds)}</TableCell>
                     ))}
-                    <TableCell className="text-right tabular-nums">{formatDuration(data.totals.totalSeconds)}</TableCell>
+                    <TableCell className="sticky bottom-0 z-20 bg-muted py-1.5 pr-4 text-right font-mono text-xs font-bold tabular-nums text-primary">{formatDuration(data.totals.totalSeconds)}</TableCell>
                   </TableRow>
                 </TableFooter>
               </Table>
             </CardContent>
           </Card>
 
-          <section className="space-y-4">
-            <div>
-              <h2 className="text-xl font-semibold tracking-tight">Entries by day</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Review the details and flags for each recorded entry.</p>
-            </div>
-            {data.days.map((day) => {
-              const dayEntries = data.entries.filter((entry) => entry.localDate === day.localDate);
-              return (
-                <Card key={day.localDate}>
-                  <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-                    <div className="space-y-1">
-                      <CardTitle>{day.label}, {formatWeekDate(day.localDate)}</CardTitle>
-                      <CardDescription>
-                        {formatDateDDMMYYYY(day.localDate)} · {formatDuration(day.totalSeconds)}
-                      </CardDescription>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {day.isWeekend && <Badge variant="secondary">Weekend</Badge>}
-                      {day.holidayName && <Badge variant="secondary">Holiday: {day.holidayName}</Badge>}
-                      {(day.isWeekend || day.holidayName) && day.isUnlocked && (
-                        <Badge variant="outline" className="border-primary/30 text-primary">Unlocked</Badge>
-                      )}
-                    </div>
-                  </CardHeader>
-                  {dayEntries.length === 0 ? (
-                    <CardContent className="pt-0">
-                      <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">No entries for this day.</p>
-                    </CardContent>
-                  ) : (
-                    <CardContent className="space-y-3 pt-0">
-                      {dayEntries.map((entry) => (
-                        <article key={entry.id} className="space-y-3 rounded-xl border p-4">
-                          <div className="flex flex-wrap items-start justify-between gap-4">
-                            <div>
-                              <p className="font-medium">{entry.projectName}{entry.taskName ? ` / ${entry.taskName}` : ""}</p>
-                              <p className="text-sm text-muted-foreground">{entry.description || "No description"}</p>
-                              <p className="mt-2 text-xs text-muted-foreground">
-                                {formatTime(entry.startAt, timeZone)}–{formatTime(entry.endAt, timeZone)} · {formatDuration(entry.durationSeconds)}
-                              </p>
-                            </div>
-                            {(data.timesheet.status === "open" || data.timesheet.status === "rejected") && (
-                              <div className="flex flex-wrap gap-2">
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => {
-                                    setEditingEntry(editingEntry === entry.id ? null : entry.id);
-                                    setEditDescription(entry.description);
-                                  }}
-                                >
-                                  <Pencil aria-hidden="true" />
-                                  Edit
-                                </Button>
-                                <Button variant="destructive" size="sm" onClick={() => deleteEntry(entry)}>
-                                  <Trash2 aria-hidden="true" />
-                                  Delete
-                                </Button>
-                              </div>
+          {selectedDay && (
+            <Card className="!pt-0 !pb-0 max-h-[13.75rem] gap-0 overflow-hidden">
+              <CardHeader className="flex shrink-0 flex-row items-center justify-between gap-3 border-b py-2">
+                <CardTitle className="text-base">
+                  Timed Entries · {selectedDay.label}, {formatWeekDate(selectedDay.localDate)}
+                </CardTitle>
+                <span className="font-mono text-sm font-semibold tabular-nums">
+                  {formatDuration(selectedDay.totalSeconds)}
+                </span>
+              </CardHeader>
+              {selectedDayEntries.length === 0 ? (
+                <CardContent className="max-h-[11.25rem] overflow-y-auto p-4">
+                  <p className="text-sm text-muted-foreground">No entries for this day.</p>
+                </CardContent>
+              ) : (
+                <CardContent className="max-h-[12.125rem] divide-y overflow-y-auto p-0">
+                  {selectedDayEntries.map((entry) => (
+                    <article key={entry.id} className="space-y-1 px-4 py-2">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <p className="font-semibold">
+                              {entry.projectName}
+                              {entry.taskName && <span className="font-normal text-muted-foreground"> / {entry.taskName}</span>}
+                            </p>
+                            {entry.needsReview && (
+                              <Badge variant="destructive" className="h-5 px-2 text-[0.625rem]">
+                                Needs review
+                              </Badge>
                             )}
                           </div>
-                          {(entry.hasOverlap || entry.needsReview || entry.autoStopped) && (
-                            <div className="flex flex-wrap items-center gap-2">
-                              {entry.hasOverlap && <Badge variant="outline" className="border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300">Overlap{entry.overlapAckNote ? " acknowledged" : ""}</Badge>}
-                              {entry.needsReview && <Badge variant="destructive">Needs review</Badge>}
-                              {entry.autoStopped && <Badge variant="secondary">Auto-stopped</Badge>}
-                              {entry.hasOverlap && !entry.overlapAckNote && (data.timesheet.status === "open" || data.timesheet.status === "rejected") && (
-                                <Button variant="link" size="sm" onClick={() => acknowledgeOverlap(entry)}>Acknowledge overlap</Button>
+                          {entry.description && (
+                            <p className="text-sm text-muted-foreground">{entry.description}</p>
+                          )}
+                          {(entry.hasOverlap || entry.autoStopped) && (
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                              {entry.hasOverlap && <Badge variant="outline" className="h-5 border-amber-500/30 px-2 text-[0.625rem] text-amber-700">Overlap{entry.overlapAckNote ? " acknowledged" : ""}</Badge>}
+                              {entry.autoStopped && <Badge variant="secondary" className="h-5 px-2 text-[0.625rem]">Auto-stopped</Badge>}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+                            {formatTime(entry.startAt, timeZone)} – {formatTime(entry.endAt, timeZone)}
+                          </span>
+                          <span className="min-w-12 text-right font-mono text-xs font-semibold tabular-nums">
+                            {formatDuration(entry.durationSeconds)}
+                          </span>
+                          {(data.timesheet.status === "open" || data.timesheet.status === "rejected") && (
+                            <>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setEditingEntry(editingEntry === entry.id ? null : entry.id);
+                                  setEditDescription(entry.description);
+                                }}
+                              >
+                                <Pencil aria-hidden="true" />
+                                Edit
+                              </Button>
+                              <Button variant="destructive" size="sm" onClick={() => deleteEntry(entry)}>
+                                <Trash2 aria-hidden="true" />
+                                Delete
+                              </Button>
+                              {entry.hasOverlap && !entry.overlapAckNote && (
+                                <Button variant="link" size="sm" onClick={() => acknowledgeOverlap(entry)}>
+                                  Acknowledge overlap
+                                </Button>
                               )}
-                            </div>
+                            </>
                           )}
-                          {editingEntry === entry.id && (
-                            <div className="grid gap-3 rounded-lg bg-muted/40 p-3 md:grid-cols-[1fr_auto] md:items-end">
-                              <div className="space-y-2">
-                                <Label htmlFor={`description-${entry.id}`}>Description</Label>
-                                <Input id={`description-${entry.id}`} value={editDescription} onChange={(event) => setEditDescription(event.target.value)} />
-                              </div>
-                              <Button disabled={busy} onClick={() => updateEntry(entry)}>Save changes</Button>
-                            </div>
-                          )}
-                        </article>
-                      ))}
-                    </CardContent>
-                  )}
-                </Card>
-              );
-            })}
-          </section>
+                        </div>
+                      </div>
+                      {editingEntry === entry.id && (
+                        <div className="grid gap-3 rounded-lg bg-muted/40 p-3 md:grid-cols-[1fr_auto] md:items-end">
+                          <div className="space-y-2">
+                            <Label htmlFor={`description-${entry.id}`}>Description</Label>
+                            <Input id={`description-${entry.id}`} value={editDescription} onChange={(event) => setEditDescription(event.target.value)} />
+                          </div>
+                          <Button disabled={busy} onClick={() => updateEntry(entry)}>Save changes</Button>
+                        </div>
+                      )}
+                    </article>
+                  ))}
+                </CardContent>
+              )}
+            </Card>
+          )}
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
+          <Card className="!pt-0 !pb-0 max-h-[10.75rem] gap-0 overflow-hidden">
+            <CardHeader className="shrink-0 border-b py-2">
+              <CardTitle className="flex items-center gap-2 text-base">
                 <History className="size-4 text-muted-foreground" aria-hidden="true" />
-                Approval history
+                Approval History (approval events)
               </CardTitle>
-              <CardDescription>Submission and review activity for this week.</CardDescription>
             </CardHeader>
             {data.approvalHistory.length === 0 ? (
-              <CardContent className="pt-0">
-                <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">No approval activity yet.</p>
+              <CardContent className="max-h-[10.25rem] overflow-y-auto p-4">
+                <p className="text-sm text-muted-foreground">No approval activity yet.</p>
               </CardContent>
             ) : (
-              <CardContent className="pt-0">
-                <ol className="space-y-4">
-                  {data.approvalHistory.map((event) => (
-                    <li key={event.id} className="relative border-l border-border pb-1 pl-5 last:border-l-transparent">
-                      <span className="absolute -left-1.5 top-1 size-3 rounded-full border-2 border-background bg-primary" aria-hidden="true" />
-                      <p className="font-medium capitalize">{event.action.replace("_", " ")}</p>
-                      <p className="text-sm text-muted-foreground">
-                        {formatDateDDMMYYYY(event.createdAt)} {formatTime(event.createdAt, timeZone)}
-                        {" · "}{event.fromStatus} → {event.toStatus}
+              <CardContent className="max-h-[7.25rem] divide-y overflow-y-auto p-0">
+                {data.approvalHistory.map((event) => (
+                    <div key={event.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-2 text-sm">
+                      <p>
+                        <span className="font-semibold">
+                          {formatApprovalAction(event.action)} by {event.actorName}
+                        </span>
+                        {event.comment && <span className="text-muted-foreground"> — “{event.comment}”</span>}
                       </p>
-                      {event.comment && <p className="mt-1 whitespace-pre-wrap text-sm">{event.comment}</p>}
-                    </li>
+                      <span className="whitespace-nowrap text-xs text-muted-foreground">
+                        {formatWeekDate(event.createdAt)} {formatTime(event.createdAt, timeZone)}
+                      </span>
+                    </div>
                   ))}
-                </ol>
               </CardContent>
             )}
           </Card>
         </>
       )}
+      <ConfirmDialog
+        open={confirmDeleteEntry !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeleteEntry(null);
+        }}
+        title="Delete time entry?"
+        description="Delete this entry? It can no longer be included in the week."
+        confirmLabel="Delete"
+        confirmVariant="destructive"
+        isPending={busy}
+        onConfirm={confirmDeleteSelectedEntry}
+      />
     </main>
   );
 }
