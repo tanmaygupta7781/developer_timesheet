@@ -112,7 +112,7 @@ export function ReportsView({
   const { totals } = data;
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] space-y-5 px-5 py-5 sm:px-6 lg:px-8 lg:py-6">
+    <div className="mx-auto w-full  space-y-5 px-5 py-5 sm:px-6 lg:px-8 lg:py-6">
       {/* Feedback Banner */}
       {banner && (
         <div
@@ -181,9 +181,9 @@ export function ReportsView({
                   {filters.preset === "this_month"
                     ? currentRangeLabel
                     : `This Month (${formatDateRangeLabel(
-                        getPresetDateRange("this_month").from,
-                        getPresetDateRange("this_month").to
-                      )})`}
+                      getPresetDateRange("this_month").from,
+                      getPresetDateRange("this_month").to
+                    )})`}
                 </option>
                 <option value="last_month">
                   {filters.preset === "last_month"
@@ -270,7 +270,7 @@ export function ReportsView({
             )}
 
             {/* Billable Filter */}
-            <div className="relative">
+            <div className="relative hidden">
               <select
                 aria-label="Billable filter"
                 value={filters.billable}
@@ -358,9 +358,9 @@ export function ReportsView({
           isPending && "opacity-70"
         )}
       >
-        <div className="overflow-x-auto">
+        <div className="max-h-[500px] overflow-x-auto overflow-y-auto ">
           <table className="w-full border-collapse text-sm">
-            <thead>
+            <thead className="sticky top-0 z-10 bg-white">
               <tr className="border-b border-border bg-muted/20 text-left">
                 <th className="px-5 py-3.5 font-medium text-muted-foreground">
                   Member
