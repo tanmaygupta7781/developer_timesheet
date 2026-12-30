@@ -10,8 +10,6 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { RunningTimerBanner } from "@/components/approvals/running-timer-banner";
-import type { ActiveTimerBannerData } from "@/components/approvals/types";
 import {
   buildReportQueryString,
   formatDateRangeLabel,
@@ -29,7 +27,6 @@ interface ReportsViewProps {
   filters: ReportFilterState;
   options: ReportFilterOptions;
   data: ReportData;
-  activeTimer: ActiveTimerBannerData | null;
 }
 
 const STATUS_BADGE: Record<
@@ -62,7 +59,6 @@ export function ReportsView({
   filters,
   options,
   data,
-  activeTimer,
 }: ReportsViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = React.useTransition();
@@ -117,22 +113,6 @@ export function ReportsView({
 
   return (
     <div className="mx-auto w-full max-w-[1200px] space-y-5 px-5 py-5 sm:px-6 lg:px-8 lg:py-6">
-      {/* Live Running Timer Banner (shown when user has an active timer) */}
-      {activeTimer && (
-        <RunningTimerBanner
-          slug={slug}
-          timer={activeTimer}
-          onStopped={() => {
-            setBanner({
-              type: "success",
-              message: "Timer stopped and saved to your timesheet.",
-            });
-            router.refresh();
-          }}
-          onError={(message) => setBanner({ type: "error", message })}
-        />
-      )}
-
       {/* Feedback Banner */}
       {banner && (
         <div

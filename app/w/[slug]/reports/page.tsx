@@ -1,5 +1,4 @@
 import { requireMembership } from "@/server/auth";
-import { getActiveTimerBanner } from "@/server/timesheets/approvals";
 import {
   getReportData,
   getReportFilterOptions,
@@ -34,10 +33,9 @@ export default async function ReportsPage({
     page: firstParam(sp.page),
   });
 
-  const [options, data, activeTimer] = await Promise.all([
+  const [options, data] = await Promise.all([
     getReportFilterOptions(ctx),
     getReportData(ctx, filters),
-    getActiveTimerBanner(ctx),
   ]);
 
   return (
@@ -46,7 +44,6 @@ export default async function ReportsPage({
       filters={filters}
       options={options}
       data={data}
-      activeTimer={activeTimer}
     />
   );
 }

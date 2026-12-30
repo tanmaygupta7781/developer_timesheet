@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
+import { toast } from "sonner";
 import {
   BarChart3,
   CalendarDays,
@@ -18,6 +19,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
+import { apiJson } from "@/lib/api-client";
+import { formatElapsedHMS } from "@/components/approvals/types";
 import {
   canApproveTimesheets,
   canManageMembers,
@@ -32,6 +35,7 @@ interface AppSidebarProps {
   userEmail: string;
   roles: Role[];
   pendingApprovalsCount?: number;
+  initialActiveTimer: { startedAt: string; serverNow: string } | null;
 }
 
 export function AppSidebar({
@@ -42,11 +46,72 @@ export function AppSidebar({
   userEmail,
   roles,
   pendingApprovalsCount = 0,
+  initialActiveTimer,
 }: AppSidebarProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [activeTimer, setActiveTimer] = React.useState(initialActiveTimer);
+  const [serverOffset, setServerOffset] = React.useState(
+    () => initialActiveTimer
+      ? Date.parse(initialActiveTimer.serverNow) - Date.now()
+      : 0
+  );
+  const [now, setNow] = React.useState(0);
+  const lastTimerError = React.useRef("");
 
   const initial = (userName || userEmail || "?").trim().charAt(0).toUpperCase();
+
+  React.useEffect(() => {
+    let mounted = true;
+    const refreshTimer = async () => {
+      try {
+        const result = await apiJson<{
+          timer: { startedAt: string } | null;
+          serverNow: string;
+        }>(`/api/me/timer?slug=${encodeURIComponent(slug)}`);
+        if (!mounted) return;
+        setActiveTimer(
+          result.timer
+            ? { startedAt: result.timer.startedAt, serverNow: result.serverNow }
+            : null
+        );
+        setServerOffset(Date.parse(result.serverNow) - Date.now());
+        lastTimerError.current = "";
+      } catch (cause) {
+        if (!mounted) return;
+        const message = cause instanceof Error
+          ? cause.message
+          : "Could not refresh running timer status.";
+        if (lastTimerError.current !== message) toast.error(message);
+        lastTimerError.current = message;
+      }
+    };
+
+    void refreshTimer();
+    const interval = window.setInterval(() => void refreshTimer(), 15000);
+    window.addEventListener("focus", refreshTimer);
+    window.addEventListener("workspace-timer-changed", refreshTimer);
+    return () => {
+      mounted = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshTimer);
+      window.removeEventListener("workspace-timer-changed", refreshTimer);
+    };
+  }, [pathname, slug]);
+
+  React.useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  const elapsedSeconds = activeTimer
+    ? Math.max(
+        0,
+        Math.floor(
+          (now + serverOffset - Date.parse(activeTimer.startedAt)) / 1000
+        )
+      )
+    : null;
 
   const mainNav = [
     {
@@ -150,6 +215,15 @@ export function AppSidebar({
                 {typeof item.badge === "number" && item.badge > 0 && (
                   <Badge variant="default" className="h-5 min-w-5 px-1.5">
                     {item.badge}
+                  </Badge>
+                )}
+                {item.label === "Timer" && elapsedSeconds !== null && (
+                  <Badge
+                    variant="secondary"
+                    className="h-5 px-1.5 font-mono text-[10px] tabular-nums"
+                    aria-label={`Timer running for ${formatElapsedHMS(elapsedSeconds)}`}
+                  >
+                    {formatElapsedHMS(elapsedSeconds)}
                   </Badge>
                 )}
               </Link>

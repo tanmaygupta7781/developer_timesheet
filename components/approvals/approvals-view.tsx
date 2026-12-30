@@ -7,13 +7,11 @@ import { cn } from "@/lib/utils";
 import {
   formatDurationHM,
   formatWeekRange,
-  type ActiveTimerBannerData,
   type ApprovalQueueRow,
   type ApprovalsOverview,
   type ApprovalTab,
   type ApprovalTimesheetStatus,
 } from "@/components/approvals/types";
-import { RunningTimerBanner } from "@/components/approvals/running-timer-banner";
 import { ReviewDialog } from "@/components/approvals/review-dialog";
 import {
   ReopenDialog,
@@ -23,7 +21,6 @@ import {
 interface ApprovalsViewProps {
   slug: string;
   overview: ApprovalsOverview;
-  activeTimer: ActiveTimerBannerData | null;
 }
 
 const STATUS_BADGE: Record<
@@ -51,7 +48,6 @@ const STATUS_BADGE: Record<
 export function ApprovalsView({
   slug,
   overview,
-  activeTimer,
 }: ApprovalsViewProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = React.useState<ApprovalTab>("pending");
@@ -99,16 +95,6 @@ export function ApprovalsView({
 
   return (
     <div className="mx-auto w-full max-w-[1200px] space-y-5 px-5 py-5 sm:px-6 lg:px-8 lg:py-6">
-      {/* Live Running Timer Banner (shown when signed-in user has an active timer) */}
-      {activeTimer && (
-        <RunningTimerBanner
-          slug={slug}
-          timer={activeTimer}
-          onStopped={() => handleSuccess("Timer stopped and saved to your timesheet.")}
-          onError={(message) => setBanner({ type: "error", message })}
-        />
-      )}
-
       {/* Feedback Banner */}
       {banner && (
         <div
