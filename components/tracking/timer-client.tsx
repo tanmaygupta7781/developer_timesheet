@@ -259,7 +259,9 @@ export function TimerClient({
           }),
         }),
       timer ? "Timer switched." : "Timer started."
-    );
+    ).then((succeeded) => {
+      if (succeeded) window.dispatchEvent(new Event("workspace-timer-changed"));
+    });
   }
 
   function stopRunningTimer() {
@@ -271,7 +273,9 @@ export function TimerClient({
           body: JSON.stringify({ expectedVersion: timer.version }),
         }),
       "Timer stopped and entry saved."
-    );
+    ).then((succeeded) => {
+        if (succeeded) window.dispatchEvent(new Event("workspace-timer-changed"));
+    });
   }
 
   function updateRunningTimer() {
@@ -289,7 +293,10 @@ export function TimerClient({
         }),
       "Running timer updated."
     ).then((succeeded) => {
-      if (succeeded) setTimerEditing(false);
+      if (succeeded) {
+        setTimerEditing(false);
+        window.dispatchEvent(new Event("workspace-timer-changed"));
+      }
     });
   }
 
@@ -308,7 +315,10 @@ export function TimerClient({
         }),
       "Timer discarded."
     ).then((succeeded) => {
-      if (succeeded) setConfirmDiscardOpen(false);
+      if (succeeded) {
+        setConfirmDiscardOpen(false);
+        window.dispatchEvent(new Event("workspace-timer-changed"));
+      }
     });
   }
 
@@ -582,7 +592,6 @@ export function TimerClient({
             <div className="space-y-2">
               <p>
                 Started {formatTime(timer.startedAt, timeZone)} · Running on {projectName}
-                <span className="ml-1">(elapsed time is calculated from the server start time)</span>
               </p>
             </div>
             <div className="flex items-center gap-1">

@@ -7,6 +7,7 @@ import {
   type WorkspaceContext,
 } from "@/server/auth";
 import { AppError } from "@/server/shared/errors";
+import { getActiveTimer } from "@/server/tracking/service";
 
 export default async function WorkspaceLayout({
   children,
@@ -32,7 +33,10 @@ export default async function WorkspaceLayout({
     throw err;
   }
 
-  const pendingApprovalsCount = await getPendingApprovalsCount(ctx);
+  const [pendingApprovalsCount, activeTimer] = await Promise.all([
+    getPendingApprovalsCount(ctx),
+    getActiveTimer(ctx),
+  ]);
   const weekStart = getWeekStartDate();
 
   return (
@@ -45,6 +49,9 @@ export default async function WorkspaceLayout({
         userEmail={ctx.email}
         roles={ctx.roles}
         pendingApprovalsCount={pendingApprovalsCount}
+        initialActiveTimer={activeTimer
+          ? { startedAt: activeTimer.startedAt.toISOString(), serverNow: new Date().toISOString() }
+          : null}
       />
       <main className="min-w-0 flex-1">{children}</main>
     </div>
