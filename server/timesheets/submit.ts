@@ -10,6 +10,7 @@ import {
   tasks,
   timeEntries,
   timesheets,
+  users,
   workspaces,
 } from "@/db/schema";
 import {
@@ -157,8 +158,18 @@ export async function getWeekTimesheet(
       )
       .orderBy(asc(timeEntries.localDate), asc(timeEntries.startAt)),
     db
-      .select()
+      .select({
+        id: approvalEvents.id,
+        action: approvalEvents.action,
+        fromStatus: approvalEvents.fromStatus,
+        toStatus: approvalEvents.toStatus,
+        actorName: users.name,
+        comment: approvalEvents.comment,
+        totalSeconds: approvalEvents.totalSeconds,
+        createdAt: approvalEvents.createdAt,
+      })
       .from(approvalEvents)
+      .innerJoin(users, eq(users.id, approvalEvents.actorUserId))
       .where(
         and(
           eq(approvalEvents.workspaceId, ctx.workspaceId),

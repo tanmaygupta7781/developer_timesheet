@@ -1,12 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { toast } from "sonner";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
-  ArrowUpRight,
-  CalendarDays,
-  Check,
   Clock3,
   ListChecks,
   Pencil,
@@ -23,7 +21,6 @@ import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -64,10 +61,13 @@ interface ProjectOptions {
   projects: TrackingProject[];
 }
 
-interface ProjectsResponse {
-  timeZone: string;
-  weekStart: number;
-  trackingProjects: TrackingProject[];
+export interface TimerClientInitialData {
+  options: ProjectOptions;
+  timer: ActiveTimer | null;
+  entries: TimeEntry[];
+  totalSeconds: number;
+  serverNow: string;
+  today: string;
 }
 
 interface TimerResponse {
@@ -84,38 +84,62 @@ function formatLocalDate(date: string) {
   return formatDateDDMMYYYY(date);
 }
 
-export function TimerClient({ slug }: { slug: string }) {
-  const [options, setOptions] = useState<ProjectOptions | null>(null);
-  const [timer, setTimer] = useState<ActiveTimer | null>(null);
-  const [entries, setEntries] = useState<TimeEntry[]>([]);
-  const [totalSeconds, setTotalSeconds] = useState(0);
-  const [timeZone, setTimeZone] = useState("UTC");
-  const [today, setToday] = useState("");
+function formatTodayHeading(date: string) {
+  if (!date) return "";
+  const [year, month, day] = date.split("-").map(Number);
+  const parsed = new Date(year, month - 1, day);
+  if (Number.isNaN(parsed.getTime())) return formatLocalDate(date);
+  return parsed.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+export function TimerClient({
+  slug,
+  initialData,
+}: {
+  slug: string;
+  initialData: TimerClientInitialData;
+}) {
+  const [options] = useState<ProjectOptions>(initialData.options);
+  const [timer, setTimer] = useState<ActiveTimer | null>(initialData.timer);
+  const [entries, setEntries] = useState<TimeEntry[]>(initialData.entries);
+  const [totalSeconds, setTotalSeconds] = useState(initialData.totalSeconds);
+  const [timeZone] = useState(initialData.options.timeZone);
+  const [today, setToday] = useState(initialData.today);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const [confirmDeleteEntry, setConfirmDeleteEntry] = useState<TimeEntry | null>(
     null
   );
-  const [serverOffset, setServerOffset] = useState(0);
+  const [serverOffset, setServerOffset] = useState(
+    () => Date.parse(initialData.serverNow) - Date.now()
+  );
   const [now, setNow] = useState(0);
-  const [projectId, setProjectId] = useState("");
-  const [taskId, setTaskId] = useState("");
-  const [description, setDescription] = useState("");
+  const [projectId, setProjectId] = useState(
+    initialData.timer?.projectId ?? initialData.options.projects[0]?.id ?? ""
+  );
+  const [taskId, setTaskId] = useState(initialData.timer?.taskId ?? "");
+  const [description, setDescription] = useState(initialData.timer?.description ?? "");
   const [manualOpen, setManualOpen] = useState(false);
-  const [manualDate, setManualDate] = useState("");
+  const [manualDate, setManualDate] = useState(initialData.today);
   const [manualStart, setManualStart] = useState("09:00");
   const [manualEnd, setManualEnd] = useState("10:00");
-  const [manualProjectId, setManualProjectId] = useState("");
+  const [manualProjectId, setManualProjectId] = useState(
+    initialData.options.projects[0]?.id ?? ""
+  );
   const [manualTaskId, setManualTaskId] = useState("");
   const [manualDescription, setManualDescription] = useState("");
   const [editingEntry, setEditingEntry] = useState<string | null>(null);
   const [editDescription, setEditDescription] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [timerEditing, setTimerEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [manualError, setManualError] = useState("");
-  const [notice, setNotice] = useState("");
-  const zoneRef = useRef("UTC");
-  const todayRef = useRef("");
+  const zoneRef = useRef(initialData.options.timeZone);
+  const todayRef = useRef(initialData.today);
 
   const selectedProject = options?.projects.find((project) => project.id === projectId);
   const selectedManualProject = options?.projects.find(
@@ -149,43 +173,22 @@ export function TimerClient({ slug }: { slug: string }) {
       setProjectId(timerData.timer.projectId);
       setTaskId(timerData.timer.taskId ?? "");
       setDescription(timerData.timer.description);
+    } else {
+      setTimerEditing(false);
     }
   }, [slug]);
 
   useEffect(() => {
     let mounted = true;
-    const initialize = async () => {
-      try {
-        const response = await apiFetch<ProjectsResponse>(
-          `/api/w/${encodeURIComponent(slug)}/projects`
-        );
-        if (!mounted) return;
-        const projectOptions: ProjectOptions = {
-          timeZone: response.timeZone,
-          weekStart: response.weekStart,
-          projects: response.trackingProjects,
-        };
-        zoneRef.current = projectOptions.timeZone;
-        todayRef.current = todayInTimeZone(projectOptions.timeZone);
-        setOptions(projectOptions);
-        setTimeZone(projectOptions.timeZone);
-        setToday(todayRef.current);
-        setManualDate(todayRef.current);
-        setProjectId(projectOptions.projects[0]?.id ?? "");
-        setManualProjectId(projectOptions.projects[0]?.id ?? "");
-        await refreshTimerAndEntries();
-      } catch (cause) {
-        if (mounted) setError(cause instanceof Error ? cause.message : "Could not load timer data.");
-      } finally {
-        if (mounted) setLoading(false);
-      }
-    };
-    void initialize();
 
     const refresh = () => {
       if (document.visibilityState === "visible") {
         void refreshTimerAndEntries().catch((cause: unknown) => {
-          if (mounted) setError(cause instanceof Error ? cause.message : "Could not refresh timer.");
+          if (mounted) {
+            const message = cause instanceof Error ? cause.message : "Could not refresh timer.";
+            setError(message);
+            toast.error(message);
+          }
         });
       }
     };
@@ -196,7 +199,7 @@ export function TimerClient({ slug }: { slug: string }) {
       window.removeEventListener("focus", refresh);
       window.clearInterval(interval);
     };
-  }, [refreshTimerAndEntries, slug]);
+  }, [initialData.serverNow, refreshTimerAndEntries]);
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now()), 1000);
@@ -213,26 +216,26 @@ export function TimerClient({ slug }: { slug: string }) {
   async function runAction(
     action: () => Promise<unknown>,
     successMessage?: string,
-    onFailure: (message: string) => void = setError
+    onFailure: (message: string) => void = () => undefined
   ): Promise<boolean> {
     setBusy(true);
     onFailure("");
-    setNotice("");
     try {
       await action();
-      if (successMessage) setNotice(successMessage);
+      if (successMessage) toast.success(successMessage);
       try {
         await refreshTimerAndEntries();
       } catch (cause) {
-        setError(
-          `Saved successfully, but the timer could not refresh: ${
-            cause instanceof Error ? cause.message : "Please refresh the page."
-          }`
-        );
+        const message = cause instanceof Error
+          ? cause.message
+          : "Please refresh the page.";
+        toast.error(`Saved successfully, but the timer could not refresh: ${message}`);
       }
       return true;
     } catch (cause) {
-      onFailure(cause instanceof Error ? cause.message : "The request failed.");
+      const message = cause instanceof Error ? cause.message : "The request failed.";
+      onFailure(message);
+      toast.error(message);
       return false;
     } finally {
       setBusy(false);
@@ -241,7 +244,7 @@ export function TimerClient({ slug }: { slug: string }) {
 
   function startOrSwitchTimer() {
     if (!projectId) {
-      setError("Create or select an active project first.");
+      toast.error("Create or select an active project first.");
       return;
     }
     void runAction(
@@ -285,7 +288,9 @@ export function TimerClient({ slug }: { slug: string }) {
           }),
         }),
       "Running timer updated."
-    );
+    ).then((succeeded) => {
+      if (succeeded) setTimerEditing(false);
+    });
   }
 
   function discardRunningTimer() {
@@ -399,54 +404,30 @@ export function TimerClient({ slug }: { slug: string }) {
     );
   }
 
-  if (loading) {
-    return (
-      <main className="mx-auto max-w-6xl space-y-6 p-4 md:p-8">
-        <div className="space-y-2">
-          <div className="h-4 w-28 animate-pulse rounded bg-muted" />
-          <div className="h-8 w-60 animate-pulse rounded bg-muted" />
-        </div>
-        <Card>
-          <CardContent className="space-y-4 pt-4">
-            <div className="h-6 w-40 animate-pulse rounded bg-muted" />
-            <div className="h-32 animate-pulse rounded-lg bg-muted" />
-          </CardContent>
-        </Card>
-      </main>
-    );
-  }
-
   return (
-    <main className="mx-auto max-w-6xl space-y-6 p-4 md:p-8">
-      <header className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-        <div className="space-y-2">
-          <Badge variant="outline" className="gap-1.5 font-normal">
-            <Timer aria-hidden="true" />
-            {slug}
-          </Badge>
-          <div>
-            <h1 className="text-3xl font-semibold tracking-tight">Timer</h1>
-            <p className="mt-1 text-sm text-muted-foreground">Track work and review today&apos;s entries.</p>
-          </div>
+    <main className="mx-auto flex h-dvh min-h-0 w-full flex-col space-y-6 overflow-hidden px-4 py-6 md:px-8">
+      <header className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            Today <span aria-hidden="true">—</span> {formatTodayHeading(today)}
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Start a live timer or add manual entries. Only 1 timer runs per employee.
+          </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {today && (
-            <Badge variant="secondary" className="gap-1.5 px-3 py-1.5 font-normal">
-              <CalendarDays aria-hidden="true" />
-              {formatLocalDate(today)}
-            </Badge>
-          )}
+        <div className="flex shrink-0 items-center gap-2">
           <Button
             variant="outline"
-            nativeButton={false}
-            render={
-              <Link
-                href={`/w/${slug}/timesheet/${getWeekStartForDate(today || todayInTimeZone(timeZone), options?.weekStart ?? 1)}`}
-              />
-            }
+            onClick={() => {
+              setManualDate(today);
+              setManualProjectId(projectId || options?.projects[0]?.id || "");
+              setManualError("");
+              setError("");
+              setManualOpen(true);
+            }}
           >
-            <ArrowUpRight aria-hidden="true" />
-            View this week
+            <Plus aria-hidden="true" />
+            Manual Entry
           </Button>
         </div>
       </header>
@@ -457,138 +438,102 @@ export function TimerClient({ slug }: { slug: string }) {
           <p>{error}</p>
         </div>
       )}
-      {notice && (
-        <div role="status" className="flex items-center gap-3 rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm">
-          <Check className="size-4 shrink-0 text-primary" aria-hidden="true" />
-          <p>{notice}</p>
-        </div>
-      )}
-
       <section className="grid gap-3 sm:grid-cols-3" aria-label="Today's summary">
-        <Card>
-          <CardContent className="flex items-center justify-between gap-4 pt-4">
+        <Card className="shadow-sm">
+          <CardContent className="flex items-center justify-between gap-4 py-4">
             <div>
               <p className="text-sm text-muted-foreground">Tracked today</p>
               <p className="mt-1 text-2xl font-semibold tabular-nums">{formatDuration(totalSeconds)}</p>
             </div>
-            <span className="rounded-xl bg-primary/10 p-3 text-primary">
+            <span className="rounded-lg border p-2.5 text-muted-foreground">
               <Clock3 className="size-5" aria-hidden="true" />
             </span>
           </CardContent>
         </Card>
-        <Card>
-          <CardContent className="flex items-center justify-between gap-4 pt-4">
+        <Card className="shadow-sm">
+          <CardContent className="flex items-center justify-between gap-4 py-4">
             <div>
               <p className="text-sm text-muted-foreground">Timer status</p>
               <p className="mt-1 text-2xl font-semibold">{timer ? "Running" : "Stopped"}</p>
             </div>
-            <span className={`rounded-xl p-3 ${timer ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>
+            <span className="rounded-lg border p-2.5 text-muted-foreground">
               <Timer className="size-5" aria-hidden="true" />
             </span>
           </CardContent>
         </Card>
-        <Card>
-          <CardContent className="flex items-center justify-between gap-4 pt-4">
+        <Card className="shadow-sm">
+          <CardContent className="flex items-center justify-between gap-4 py-4">
             <div>
               <p className="text-sm text-muted-foreground">Entries today</p>
               <p className="mt-1 text-2xl font-semibold tabular-nums">{entries.length}</p>
             </div>
-            <span className="rounded-xl bg-muted p-3 text-muted-foreground">
+            <span className="rounded-lg border p-2.5 text-muted-foreground">
               <ListChecks className="size-5" aria-hidden="true" />
             </span>
           </CardContent>
         </Card>
       </section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Clock3 className="size-5 text-primary" aria-hidden="true" />
-            Timer controls
-          </CardTitle>
-          <CardDescription>
-            Choose a project and task, then start tracking your work.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          {timer && (
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-primary/20 bg-gradient-to-r from-primary/10 via-primary/5 to-transparent p-4 md:p-5">
-              <div className="flex items-center gap-3">
-                <span className="relative flex size-3">
-                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary opacity-40" />
-                  <span className="relative inline-flex size-3 rounded-full bg-primary" />
-                </span>
-                <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Currently tracking</p>
-                  <p className="font-medium">{projectName}</p>
-                  {timer.description && <p className="mt-0.5 text-sm text-muted-foreground">{timer.description}</p>}
-                </div>
-              </div>
-              <p aria-live="off" className="font-mono text-4xl font-semibold tabular-nums tracking-tight">
-                {formatClock(elapsedSeconds)}
-              </p>
-            </div>
-          )}
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="timer-project">Project</Label>
-              <Select
-                value={projectId || null}
-                onValueChange={(value) => {
-                  const nextId = value ?? "";
-                  setProjectId(nextId);
-                  setTaskId("");
-                }}
-              >
-                <SelectTrigger id="timer-project" className="h-10 w-full">
-                  <SelectValue placeholder="Select a project">
-                    {(value) =>
-                      options?.projects.find((project) => project.id === value)?.name ??
-                      "Select a project"
-                    }
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {options?.projects.map((project) => (
-                    <SelectItem key={project.id} value={project.id}>
-                      <span className="flex min-w-0 flex-1 items-center justify-between gap-3">
-                        <span className="truncate">{project.name}</span>
-                        {project.code && <span className="font-mono text-xs text-muted-foreground">{project.code}</span>}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="timer-task">Task</Label>
-              <Select
-                value={taskId || "__no_task__"}
-                onValueChange={(value) => setTaskId(value === "__no_task__" ? "" : value ?? "")}
-              >
-                <SelectTrigger id="timer-task" className="h-10 w-full">
-                  <SelectValue placeholder="Choose a task">
-                    {(value) =>
-                      value === "__no_task__"
-                        ? "No task"
-                        : selectedTasks.find((task) => task.id === value)?.name ?? "Choose a task"
-                    }
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__no_task__">No task</SelectItem>
-                  {selectedTasks.map((task) => (
-                    <SelectItem key={task.id} value={task.id}>{task.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {selectedProject?.taskRequired && (
-                <p className="text-xs text-muted-foreground">A task is required for this project.</p>
-              )}
-            </div>
+      <section
+        className="rounded-xl border border-border bg-card p-5 shadow-sm"
+        aria-label="Timer controls"
+      >
+        <div className="grid items-end gap-3 lg:grid-cols-[1fr_1fr_2fr_auto]">
+          <div className="space-y-2">
+            <Label htmlFor="timer-project">Project</Label>
+            <Select
+              value={projectId || null}
+              disabled={Boolean(timer && !timerEditing)}
+              onValueChange={(value) => {
+                const nextId = value ?? "";
+                setProjectId(nextId);
+                setTaskId("");
+              }}
+            >
+              <SelectTrigger id="timer-project" className="h-10 w-full">
+                <SelectValue placeholder="Select a project">
+                  {(value) =>
+                    options?.projects.find((project) => project.id === value)?.name ??
+                    "Select a project"
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {options?.projects.map((project) => (
+                  <SelectItem key={project.id} value={project.id}>
+                    <span className="flex min-w-0 flex-1 items-center justify-between gap-3">
+                      <span className="truncate">{project.name}</span>
+                      {project.code && <span className="font-mono text-xs text-muted-foreground">{project.code}</span>}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-
+          <div className="space-y-2">
+            <Label htmlFor="timer-task">Task</Label>
+            <Select
+              value={taskId || "__no_task__"}
+              disabled={Boolean(timer && !timerEditing)}
+              onValueChange={(value) => setTaskId(value === "__no_task__" ? "" : value ?? "")}
+            >
+              <SelectTrigger id="timer-task" className="h-10 w-full">
+                <SelectValue placeholder="Choose a task">
+                  {(value) =>
+                    value === "__no_task__"
+                      ? "No task"
+                      : selectedTasks.find((task) => task.id === value)?.name ?? "Choose a task"
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__no_task__">No task</SelectItem>
+                {selectedTasks.map((task) => (
+                  <SelectItem key={task.id} value={task.id}>{task.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <div className="space-y-2">
             <Label htmlFor="timer-description">Description</Label>
             <Input
@@ -596,66 +541,108 @@ export function TimerClient({ slug }: { slug: string }) {
               className="h-10"
               maxLength={2000}
               value={description}
+              disabled={Boolean(timer && !timerEditing)}
               onChange={(event) => setDescription(event.target.value)}
               placeholder="What are you working on?"
             />
           </div>
-
-          <div className="flex flex-wrap gap-2 border-t pt-4">
-            {!timer ? (
-              <Button disabled={busy || !projectId} onClick={startOrSwitchTimer}>
+          <div className="flex items-end gap-2">
+            {timer ? (
+              <>
+                <span
+                  aria-live="off"
+                  className="flex h-10 min-w-28 items-center justify-center rounded-md bg-slate-100 px-3 font-mono text-lg font-semibold tabular-nums dark:bg-slate-900"
+                >
+                  {formatClock(elapsedSeconds)}
+                </span>
+                <Button
+                  className="h-10 bg-red-600 text-white hover:bg-red-700"
+                  disabled={busy}
+                  onClick={stopRunningTimer}
+                >
+                  <Square aria-hidden="true" />
+                  Stop
+                </Button>
+              </>
+            ) : (
+              <Button
+                className="h-10"
+                disabled={busy || !projectId}
+                onClick={startOrSwitchTimer}
+              >
                 <Play aria-hidden="true" />
                 Start timer
               </Button>
-            ) : (
-              <>
-                <Button disabled={busy} onClick={stopRunningTimer}>
-                  <Square aria-hidden="true" />
-                  Stop and save
-                </Button>
-                <Button variant="outline" disabled={busy} onClick={updateRunningTimer}>
-                  Update timer
-                </Button>
-                <Button variant="destructive" disabled={busy} onClick={discardRunningTimer}>
-                  <Trash2 aria-hidden="true" />
-                  Discard
-                </Button>
-              </>
             )}
-            <Button
-              variant="outline"
-              onClick={() => {
-                setManualDate(today);
-                setManualProjectId(projectId || options?.projects[0]?.id || "");
-                setManualError("");
-                setError("");
-                setManualOpen(true);
-              }}
-            >
-              <Plus aria-hidden="true" />
-              Manual entry
-            </Button>
           </div>
-        </CardContent>
-      </Card>
+        </div>
 
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1">
-            <CardTitle>Today&apos;s entries</CardTitle>
-            <CardDescription>{today} · {formatDuration(totalSeconds)} total</CardDescription>
+        {timer && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-sm text-muted-foreground">
+            <div className="space-y-2">
+              <p>
+                Started {formatTime(timer.startedAt, timeZone)} · Running on {projectName}
+                <span className="ml-1">(elapsed time is calculated from the server start time)</span>
+              </p>
+            </div>
+            <div className="flex items-center gap-1">
+              {timerEditing ? (
+                <Button size="sm" disabled={busy} onClick={updateRunningTimer}>
+                  Save
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setTimerEditing(true)}
+                >
+                  Update
+                </Button>
+              )}
+              <Button variant="ghost" size="sm" className="text-destructive" disabled={busy} onClick={discardRunningTimer}>
+                Discard
+              </Button>
+            </div>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={busy}
-            onClick={() => void refreshTimerAndEntries().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Refresh failed."))}
-          >
-            <RefreshCw aria-hidden="true" />
-            Refresh
-          </Button>
+        )}
+      </section>
+
+      <Card className="!pt-0 max-h-[28rem] min-h-0 gap-0 overflow-hidden">
+        <CardHeader className="shrink-0 border-b py-4">
+          <div className="flex items-center justify-between gap-3">
+            <CardTitle className="text-base">Today&apos;s Entries</CardTitle>
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold tabular-nums">{formatDuration(totalSeconds)}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                nativeButton={false}
+                render={
+                  <Link
+                    href={`/w/${slug}/timesheet/${getWeekStartForDate(today || todayInTimeZone(timeZone), options?.weekStart ?? 1)}`}
+                  />
+                }
+              >
+                View this week
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => void refreshTimerAndEntries().catch((cause: unknown) => {
+                  const message = cause instanceof Error ? cause.message : "Refresh failed.";
+                  setError(message);
+                  toast.error(message);
+                })}
+              >
+                <RefreshCw aria-hidden="true" />
+                Refresh
+              </Button>
+            </div>
+          </div>
         </CardHeader>
-        <CardContent className="space-y-3 pt-0">
+        <CardContent className="max-h-[24rem] space-y-2 overflow-y-auto p-3">
           {entries.length === 0 ? (
             <div className="rounded-xl border border-dashed px-4 py-10 text-center">
               <Clock3 className="mx-auto size-8 text-muted-foreground/60" aria-hidden="true" />
@@ -664,26 +651,34 @@ export function TimerClient({ slug }: { slug: string }) {
             </div>
           ) : (
             entries.map((entry) => (
-              <article key={entry.id} className="space-y-3 rounded-xl border p-4 md:p-5">
-                <div className="flex flex-wrap items-start justify-between gap-4">
+              <article key={entry.id} className="space-y-2 rounded-lg border px-4 py-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="font-medium">{entry.projectName}{entry.taskName ? ` / ${entry.taskName}` : ""}</p>
-                    <p className="break-words text-sm text-muted-foreground">{entry.description || "No description"}</p>
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      {formatTime(entry.startAt, timeZone)}–{formatTime(entry.endAt, timeZone)} · {formatDuration(entry.durationSeconds)}
+                    <p className="font-semibold leading-6">
+                      {entry.projectName}
+                      {entry.taskName ? (
+                        <>
+                          {" / "}
+                          {entry.taskName}
+                        </>
+                      ) : null}
+                      {entry.needsReview && (
+                        <Badge variant="destructive" className="ml-2 h-5 align-middle leading-none">
+                          Needs review
+                        </Badge>
+                      )}
+                    </p>
+                    <p className="mt-0.5 break-words text-sm text-muted-foreground">
+                      {entry.description || "No description"}
                     </p>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      nativeButton={false}
-                      render={
-                        <Link href={`/w/${slug}/timesheet/${getWeekStartForDate(entry.localDate, options?.weekStart ?? 1)}`} />
-                      }
-                    >
-                      View week
-                    </Button>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <span className="whitespace-nowrap text-sm text-muted-foreground">
+                      {formatTime(entry.startAt, timeZone)} – {formatTime(entry.endAt, timeZone)}
+                    </span>
+                    <span className="min-w-14 text-right text-sm font-semibold tabular-nums">
+                      {formatDuration(entry.durationSeconds)}
+                    </span>
                     <Button
                       variant="outline"
                       size="sm"
@@ -695,7 +690,12 @@ export function TimerClient({ slug }: { slug: string }) {
                       <Pencil aria-hidden="true" />
                       Edit
                     </Button>
-                    <Button variant="destructive" size="sm" onClick={() => deleteEntry(entry)}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="text-destructive"
+                      onClick={() => deleteEntry(entry)}
+                    >
                       <Trash2 aria-hidden="true" />
                       Delete
                     </Button>
@@ -704,7 +704,6 @@ export function TimerClient({ slug }: { slug: string }) {
                 {(entry.hasOverlap || entry.needsReview || entry.autoStopped) && (
                   <div className="flex flex-wrap items-center gap-2">
                     {entry.hasOverlap && <Badge variant="outline" className="border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300">Overlap</Badge>}
-                    {entry.needsReview && <Badge variant="destructive">Needs review</Badge>}
                     {entry.autoStopped && <Badge variant="secondary">Auto-stopped</Badge>}
                     {entry.hasOverlap && !entry.overlapAckNote && (
                       <Button variant="link" size="sm" onClick={() => acknowledgeOverlap(entry)}>Acknowledge overlap</Button>
